@@ -1,6 +1,9 @@
-
 import { supabase } from "./supabaseClient.js";
 
+import {
+    protectPage,
+    hasPermission
+} from "./permissions.js";
 // ========================================
 // ELEMENTS
 // ========================================
@@ -52,6 +55,7 @@ const updateUserBtn = document.getElementById("updateUserBtn");
 
 let users = [];
 let currentAdminId = null;
+let currentProfile = null;
 
 // ========================================
 // HELPER FUNCTIONS
@@ -87,43 +91,11 @@ function formatDate(date) {
 // ========================================
 
 async function protectUsersPage() {
-    const {
-        data: { session },
-        error: sessionError
-    } = await supabase.auth.getSession();
+    const profile = await protectPage("users");
 
-    if (sessionError || !session) {
-        window.location.href = "../index.html";
-        return false;
-    }
+    if (!profile) return false;
 
-    const { data: profile, error } = await supabase
-        .from("users")
-        .select("id, first_name, last_name, role, is_active")
-        .eq("id", session.user.id)
-        .maybeSingle();
-
-    if (error || !profile) {
-        await supabase.auth.signOut();
-        window.location.href = "../index.html";
-        return false;
-    }
-
-    // Reject inactive accounts
-    if (!profile.is_active) {
-        await supabase.auth.signOut();
-        window.location.href = "../index.html";
-        return false;
-    }
-
-    // Only Admin accounts can access User Management
-    if (profile.role !== "Admin") {
-        alert("Admin access required.");
-        await supabase.auth.signOut();
-        window.location.href = "../index.html";
-        return false;
-    }
-
+    currentProfile = profile;
     currentAdminId = profile.id;
 
     const fullName =
@@ -131,7 +103,17 @@ async function protectUsersPage() {
         || "Administrator";
 
     headerUserName.textContent = fullName;
-    headerUserAvatar.textContent = fullName.charAt(0).toUpperCase();
+    headerUserAvatar.textContent =
+        fullName.charAt(0).toUpperCase();
+
+    return true;
+}
+
+function requireUserPermission(permission) {
+    if (!hasPermission(currentProfile, permission)) {
+        alert("You do not have permission to perform this action.");
+        return false;
+    }
 
     return true;
 }
@@ -305,6 +287,8 @@ function displayUsers() {
 // ========================================
 
 function openModal() {
+    if (!requireUserPermission("users.create")) return;
+
     userForm.reset();
 
     showMessage("");
@@ -348,6 +332,8 @@ userRole.addEventListener("change", () => {
 
 userForm.addEventListener("submit", async (event) => {
     event.preventDefault();
+
+    if (!requireUserPermission("users.create")) return;
 
     const first_name =
         document.getElementById("firstName").value.trim();
@@ -474,6 +460,7 @@ function closeEditUserModal() {
 // ========================================
 
 function editUser(userId) {
+    if (!requireUserPermission("users.edit")) return;
     // Use the existing users array
     const user = users.find(u => u.id === userId);
 
@@ -526,6 +513,8 @@ editUserRole.addEventListener("change", () => {
 
 editUserForm.addEventListener("submit", async event => {
     event.preventDefault();
+
+    if (!requireUserPermission("users.edit")) return;
 
     const userId = editUserId.value;
     const firstName = editFirstName.value.trim();
@@ -625,6 +614,12 @@ usersTableBody.addEventListener("click", async event => {
     }
 
     const newStatus = !user.is_active;
+
+    const permission = newStatus
+        ? "users.activate"
+        : "users.deactivate";
+
+    if (!requireUserPermission(permission)) return;
 
     const action = newStatus ? "activate" : "deactivate";
 
