@@ -93,7 +93,7 @@
             <p class="inv-stat-label">Equipment in Use</p>
             <div class="inv-stat-row">
               <p class="font-display inv-stat-value" id="equipmentInUseCount">0</p>
-              <p class="inv-stat-note">Across 14 events</p>
+              <p class="inv-stat-note">Across all events</p>
             </div>
           </article>
         </section>
@@ -170,27 +170,65 @@
           </div>
 
           <!-- Inventory Data Table -->
-          <table class="inv-table">
-            <thead>
-              <tr>
-                <th class="w-id">Item ID</th>
-                <th class="w-name">Item Name</th>
-                <th class="w-cat">Category</th>
-                <th class="w-qty text-center">Qty. Available</th>
-                <th class="w-min text-center">Minimum Stock</th>
-                <th class="w-unit">Unit</th>
-                <th class="w-status">Status</th>
-                <th class="w-view"><span class="sr-only">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody id="inventoryTableBody">
-              <tr>
-                <td colspan="8" class="text-center">
-                  Loading inventory...
-                </td>
-              </tr>
-            </tbody>
-          </table>
+          <div id="generalInventoryTable">
+            <table class="inv-table">
+              <thead>
+                <tr>
+                  <th class="w-id">Item ID</th>
+                  <th class="w-name">Item Name</th>
+                  <th class="w-cat">Category</th>
+                  <th class="w-qty text-center">Qty. Available</th>
+                  <th class="w-min text-center">Minimum Stock</th>
+                  <th class="w-unit">Unit</th>
+                  <th class="w-status">Status</th>
+                  <th class="w-view"><span class="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody id="inventoryTableBody">
+                <tr>
+                  <td colspan="8" class="text-center">
+                    Loading inventory...
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Equipment Details Table -->
+          <div id="equipmentInventoryTable" hidden>
+            <table class="inv-table">
+              <thead>
+                <tr>
+                  <th class="w-id">Item ID</th>
+                  <th class="w-name">Equipment Name</th>
+                  <th class="w-cat">Asset Code</th>
+                  <th class="w-qty">Condition</th>
+                  <th class="w-status">Status</th>
+                  <th class="w-view"><span class="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody id="equipmentTableBody"></tbody>
+            </table>
+          </div>
+
+          <!-- Rental Costume Details Table -->
+          <div id="costumeInventoryTable" hidden>
+              <table class="inv-table">
+                  <thead>
+                    <tr>
+                      <th class="w-id">Item ID</th>
+                      <th class="w-name">Costume Name</th>
+                      <th class="w-cat">Size</th>
+                      <th class="w-cat">Color</th>
+                      <th class="w-qty text-center">Qty. Available</th>
+                      <th class="w-min">Rental Price</th>
+                      <th class="w-status">Status</th>
+                      <th class="w-view"><span class="sr-only">Actions</span></th>
+                    </tr>
+                  </thead>
+                  <tbody id="costumeTableBody"></tbody>
+              </table>
+          </div>
 
          
           <!-- Pagination Footer -->
@@ -218,91 +256,175 @@
     </div>
   </div>
 
-  <!-- ==========================================
-       MODAL 1: ADD INVENTORY ITEM (Hidden by default)
-  =========================================== -->
-  <div class="inv-modal-backdrop hidden" id="addItemModal">
+  
+<!-- ==========================================
+     MODAL 1: ADD INVENTORY ITEM
+=========================================== -->
+<div class="inv-modal-backdrop hidden" id="addItemModal">
     <div class="inv-modal-box">
-      <div class="inv-modal-header">
-        <div>
-          <p class="font-display inv-modal-title">Add Inventory Item</p>
-          <p class="inv-modal-subtitle">Register a new supply, equipment, or costume asset.</p>
-        </div>
-        <button type="button" id="closeAddItemModalBtn" class="inv-icon-close" aria-label="Close form">
-          <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-            <path d="m6 6 12 12M18 6 6 18" />
-          </svg>
-        </button>
-      </div>
 
-      <form class="inv-modal-form" id="addItemForm">
-        <div class="inv-form-grid">
-          <label class="col-span-2">
-            <span class="inv-field-label">Item name</span>
-            <input name="name" class="inv-field-input" placeholder="e.g. Fujifilm Instax film pack" required />
-          </label>
+        <div class="inv-modal-header">
+            <div>
+                <p class="font-display inv-modal-title">Add Inventory Item</p>
+                <p class="inv-modal-subtitle">
+                    Register a new supply, equipment, or costume item.
+                </p>
+            </div>
 
-          <label>
-            <span class="inv-field-label">Category</span>
-            <select name="category" id="addItemCategory" class="inv-field-input" required>
-              <option value="">Loading categories...</option>
-            </select>
-          </label>
-
-          <label>
-            <span class="inv-field-label">Unit</span>
-            <select name="unit" class="inv-field-input">
-              <option>units</option>
-              <option>boxes</option>
-              <option>rolls</option>
-              <option>sets</option>
-              <option>pieces</option>
-            </select>
-          </label>
-
-          <label>
-            <span class="inv-field-label">Unit Cost (₱)</span>
-            <input
-              name="unit_cost"
-              type="number"
-              min="0"
-              step="0.01"
-              value="0"
-              class="inv-field-input"
-              required
-            />
-          </label>
-
-          <label>
-            <span class="inv-field-label">Opening quantity</span>
-            <input name="quantity" type="number" min="0" value="1" class="inv-field-input" required />
-          </label>
-
-          <label>
-            <span class="inv-field-label">Minimum stock</span>
-            <input name="minimum" type="number" min="0" value="1" class="inv-field-input" required />
-          </label>
-
-          <label class="col-span-2">
-            <span class="inv-field-label">Description</span>
-            <textarea name="description" rows="3" class="inv-field-input inv-textarea" placeholder="Add specifications, compatibility, or handling notes..." required></textarea>
-          </label>
+            <button type="button" id="closeAddItemModalBtn"
+                class="inv-icon-close" aria-label="Close form">
+                <svg aria-hidden="true" width="17" height="17"
+                    viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" stroke-width="1.7"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path d="m6 6 12 12M18 6 6 18" />
+                </svg>
+            </button>
         </div>
 
-        <div class="inv-modal-footer">
-          <button type="button" class="inv-btn-secondary" id="cancelAddItemBtn">
-            Cancel
-          </button>
-          <button type="submit" class="primary-btn">
-            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-            Add Item
-          </button>
-        </div>
-      </form>
+        <form class="inv-modal-form" id="addItemForm">
+
+            <div class="inv-form-grid">
+
+                <!-- ITEM NAME -->
+                <label class="col-span-2">
+                    <span class="inv-field-label">Item name</span>
+                    <input name="name" class="inv-field-input"
+                        placeholder="Enter item name" required />
+                </label>
+
+                <!-- CATEGORY -->
+                <label>
+                    <span class="inv-field-label">Category</span>
+                    <select name="category" id="addItemCategory"
+                        class="inv-field-input" required>
+                        <option value="">Loading categories...</option>
+                    </select>
+                </label>
+
+                <!-- UNIT -->
+                <label>
+                    <span class="inv-field-label">Unit</span>
+                    <select name="unit" class="inv-field-input" required>
+                        <option value="units">units</option>
+                        <option value="pieces">pieces</option>
+                        <option value="boxes">boxes</option>
+                        <option value="rolls">rolls</option>
+                        <option value="sets">sets</option>
+                        <option value="pieces">pieces</option>
+                    </select>
+                </label>
+
+                <!-- UNIT COST -->
+                <label>
+                    <span class="inv-field-label">Unit Cost (₱)</span>
+                    <input name="unit_cost" type="number"
+                        min="0" step="0.01" value="0"
+                        class="inv-field-input" required />
+                </label>
+
+                <!-- OPENING QUANTITY -->
+                <label>
+                    <span class="inv-field-label">Opening Quantity</span>
+                    <input name="quantity" type="number"
+                        min="0" step="1" value="1"
+                        class="inv-field-input" required />
+                </label>
+
+                <!-- MINIMUM STOCK -->
+                <label>
+                    <span class="inv-field-label">Minimum Stock</span>
+                    <input name="minimum" type="number"
+                        min="0" step="1" value="1"
+                        class="inv-field-input" required />
+                </label>
+
+                <!-- EQUIPMENT INFORMATION -->
+                <div class="col-span-2" id="equipmentFields" hidden>
+                    <p class="inv-field-label">Equipment Asset Tracking</p>
+                    <p class="inv-modal-subtitle">
+                        Each unit will receive an individual asset record
+                        and an automatically generated EQ asset code.
+                    </p>
+                    <p class="inv-modal-subtitle">
+                        Default condition: Good · Default status: Available
+                    </p>
+                </div>
+
+                <!-- RENTAL COSTUME DETAILS -->
+                <div class="col-span-2" id="costumeFields" hidden>
+
+                    <p class="inv-field-label">Rental Costume Details</p>
+
+                    <div class="inv-form-grid">
+
+                        <label>
+                            <span class="inv-field-label">Size</span>
+                            <input name="costume_size"
+                                id="costumeSize"
+                                class="inv-field-input"
+                                placeholder="e.g. Medium" />
+                        </label>
+
+                        <label>
+                            <span class="inv-field-label">Color</span>
+                            <input name="costume_color"
+                                id="costumeColor"
+                                class="inv-field-input"
+                                placeholder="e.g. Red" />
+                        </label>
+
+                        <label class="col-span-2">
+                            <span class="inv-field-label">
+                                Rental Price (₱)
+                            </span>
+                            <input name="rental_price"
+                                id="rentalPrice"
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                class="inv-field-input"
+                                placeholder="Enter rental price" />
+                        </label>
+
+                    </div>
+                </div>
+
+                <!-- DESCRIPTION -->
+                <label class="col-span-2">
+                    <span class="inv-field-label">Description</span>
+                    <textarea name="description" rows="3"
+                        class="inv-field-input inv-textarea"
+                        placeholder="Add specifications or other details..."
+                        required></textarea>
+                </label>
+
+            </div>
+
+            <!-- FOOTER -->
+            <div class="inv-modal-footer">
+
+                <button type="button" class="inv-btn-secondary"
+                    id="cancelAddItemBtn">
+                    Cancel
+                </button>
+
+                <button type="submit" class="primary-btn">
+                    <svg aria-hidden="true" width="15" height="15"
+                        viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="1.7"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 5v14M5 12h14" />
+                    </svg>
+                    Add Item
+                </button>
+
+            </div>
+
+        </form>
     </div>
-  </div>
+</div>
+
 
   <!-- ==========================================
        MODAL: EDIT INVENTORY ITEM
@@ -393,6 +515,94 @@
   </div>
 
   <!-- ==========================================
+     MODAL: VIEW / EDIT EQUIPMENT ASSET
+=========================================== -->
+<div class="inv-modal-backdrop hidden" id="equipmentAssetModal">
+    <div class="inv-modal-box">
+
+        <div class="inv-modal-header">
+            <div>
+                <p class="font-display inv-modal-title" id="equipmentAssetModalTitle">
+                    Equipment Asset Details
+                </p>
+                <p class="inv-modal-subtitle">
+                    View or update an individual equipment asset.
+                </p>
+            </div>
+
+            <button type="button"
+                class="inv-icon-close"
+                id="closeEquipmentAssetModalBtn"
+                aria-label="Close modal">
+                ✕
+            </button>
+        </div>
+
+        <form class="inv-modal-form" id="equipmentAssetForm">
+
+            <input type="hidden" id="equipmentAssetId">
+
+            <div class="inv-form-grid">
+
+                <label class="col-span-2">
+                    <span class="inv-field-label">Equipment Name</span>
+                    <input type="text"
+                        id="equipmentAssetItemName"
+                        class="inv-field-input"
+                        readonly>
+                </label>
+
+                <label>
+                    <span class="inv-field-label">Asset Code</span>
+                    <input type="text"
+                        id="equipmentAssetCode"
+                        class="inv-field-input"
+                        readonly>
+                </label>
+
+                <label>
+                    <span class="inv-field-label">Condition</span>
+                    <select id="equipmentAssetCondition"
+                        class="inv-field-input">
+                        <option value="Good">Good</option>
+                        <option value="Damaged">Damaged</option>
+                        <option value="Defective">Defective</option>
+                    </select>
+                </label>
+
+                <label class="col-span-2">
+                    <span class="inv-field-label">Asset Status</span>
+                    <select id="equipmentAssetStatus"
+                        class="inv-field-input">
+                        <option value="Available">Available</option>
+                        <option value="Reserved">Reserved</option>
+                        <option value="In Use">In Use</option>
+                        <option value="Under Maintenance">Under Maintenance</option>
+                        <option value="Damaged">Damaged</option>
+                    </select>
+                </label>
+
+            </div>
+
+            <div class="inv-modal-footer">
+                <button type="button"
+                    class="inv-btn-secondary"
+                    id="cancelEquipmentAssetBtn">
+                    Close
+                </button>
+
+                <button type="submit"
+                    class="primary-btn"
+                    id="saveEquipmentAssetBtn">
+                    Save Changes
+                </button>
+            </div>
+
+        </form>
+    </div>
+</div>
+
+  <!-- ==========================================
        DRAWER: ITEM DETAILS (Hidden by default)
   =========================================== -->
   <div class="inv-drawer-backdrop hidden" id="itemDetailsDrawer">
@@ -452,6 +662,23 @@
             <p class="inv-field-label">Description</p>
             <p class="inv-meta-desc" id="drawerItemDescription">-</p>
           </div>
+        </div>
+        <!-- Rental Costume Specific Details -->
+        <div class="inv-meta-grid" id="drawerCostumeDetails" hidden>
+            <div>
+                <p class="inv-field-label">Costume Size</p>
+                <p class="inv-meta-val" id="drawerCostumeSize">-</p>
+            </div>
+
+            <div>
+                <p class="inv-field-label">Costume Color</p>
+                <p class="inv-meta-val" id="drawerCostumeColor">-</p>
+            </div>
+
+            <div>
+                <p class="inv-field-label">Rental Price</p>
+                <p class="inv-meta-val" id="drawerRentalPrice">-</p>
+            </div>
         </div>
 
         <div class="inv-history-section">
