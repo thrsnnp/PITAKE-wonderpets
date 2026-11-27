@@ -1,12 +1,26 @@
 
 import { supabase } from "./supabaseClient.js";
 
+import {
+    getCurrentProfile,
+    isValidProfile,
+    canAccessModule
+} from "./permissions.js";
+
 const sidebarContainer = document.getElementById("sidebar-container");
 
 async function loadSidebar() {
     if (!sidebarContainer) return;
 
     try {
+        const profile = await getCurrentProfile();
+
+        if (!isValidProfile(profile)) {
+            await supabase.auth.signOut();
+            window.location.replace("../index.html");
+            return;
+        }
+
         const response = await fetch("../components/sidebar.html");
 
         if (!response.ok) {
@@ -15,15 +29,31 @@ async function loadSidebar() {
 
         sidebarContainer.innerHTML = await response.text();
 
+        applySidebarPermissions(profile);
         setActivePage();
         setupLogout();
         loadStockHealth();
 
     } catch (error) {
         console.error("Sidebar loading error:", error);
+
         sidebarContainer.innerHTML =
             "<p>Unable to load navigation.</p>";
     }
+}
+
+function applySidebarPermissions(profile) {
+    const links = sidebarContainer.querySelectorAll(
+        ".nav-link[data-page]"
+    );
+
+    links.forEach(link => {
+        const module = link.dataset.page;
+
+        if (!canAccessModule(profile, module)) {
+            link.remove();
+        }
+    });
 }
 
 // ========================================
