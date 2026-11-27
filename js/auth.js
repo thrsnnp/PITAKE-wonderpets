@@ -1,6 +1,8 @@
 
 import { supabase } from "./supabaseClient.js";
 
+import { isValidProfile } from "./permissions.js";
+
 const loginForm = document.getElementById("loginForm");
 const loginMessage = document.getElementById("loginMessage");
 
@@ -52,9 +54,15 @@ loginForm.addEventListener("submit", async (event) => {
         return;
     }
 
-    console.log("User verified:", profile);
+    if (!isValidProfile(profile)) {
+        loginMessage.style.color = "red";
 
-    console.log("Admin verified:", profile);
+        loginMessage.textContent =
+            "Invalid account role or department.";
+
+        await supabase.auth.signOut();
+        return;
+    }
 
     window.location.href = "pages/dashboard.html";
 });
