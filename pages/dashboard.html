@@ -90,7 +90,8 @@
                 </p>
             </div>
 
-            <button class="primary-btn">
+            <button class="primary-btn"
+                data-permission="requisition.create">
                 <svg aria-hidden="true" fill="none" height="16" viewBox="0 0 24 24" width="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7">
                     <path d="M12 5v14M5 12h14" />
                 </svg>
@@ -144,7 +145,7 @@
             <p class="font-display stat-value" id="pendingRequisitions">0</p>
             <div class="stat-meta">
                 <span class="stat-change" id="requisitionMeta">0</span>
-                <span class="stat-detail">awaiting review</span>
+                <span class="stat-detail">submitted today</span>
             </div>
           </article>
 
@@ -193,7 +194,9 @@
             <p class="font-display stat-value" id="pendingDeliveries">0</p>
             <div class="stat-meta">
                 <span class="stat-change" id="deliveryMeta">0</span>
-                <span class="stat-detail">awaiting preparation</span>
+                <span class="stat-detail" id="deliveryMetaLabel">
+                    awaiting release
+                </span>
             </div>
           </article>
         </section>
