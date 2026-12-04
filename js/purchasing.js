@@ -258,21 +258,22 @@ const statusClass = {
                         </span>
                     </td>
 
-                    <td>
-                        <button
-                            type="button"
-                            class="view-order-btn create-po-from-request"
-                            data-requisition-id="${escapeHTML(
-                                request.requisition_id
-                            )}"
-                            data-requisition-item-id="${escapeHTML(
-                                entry?.requisition_item_id ?? ""
-                            )}"
-                            ${needsPurchasing ? "" : "disabled"}
-                        >
-                            Create PO
-                        </button>
-                    </td>
+                   <td>
+    ${needsPurchasing ? `
+        <button
+            type="button"
+            class="view-order-btn create-po-from-request"
+            data-requisition-id="${escapeHTML(
+                request.requisition_id
+            )}"
+            data-requisition-item-id="${escapeHTML(
+                entry?.requisition_item_id ?? ""
+            )}"
+        >
+            Create PO
+        </button>
+    ` : "—"}
+</td>
                 </tr>
             `;
         }).join("");
