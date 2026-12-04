@@ -17,12 +17,28 @@
   margin-bottom: 22px;
 }
 
+
 /* =========================================
-   TABLE TOOLBAR
+   REQUISITION TABLE TOOLBAR
 ========================================= */
 
+.requisition-table-card {
+  overflow: hidden;
+}
+
 .requisition-table-header {
-  padding-bottom: 14px;
+  padding: 22px 22px 17px;
+}
+
+.requisition-table-header .panel-title {
+  color: #5b2633;
+  font-size: 19px;
+}
+
+.requisition-table-header .panel-subtitle {
+  margin-top: 5px;
+  color: #927d72;
+  font-size: 11px;
 }
 
 .requisition-toolbar {
@@ -30,9 +46,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 14px 20px;
-  border-top: 1px solid rgba(139, 94, 60, 0.1);
-  border-bottom: 1px solid rgba(139, 94, 60, 0.1);
+  padding: 15px 22px;
+  border-top: 1px solid rgba(139, 94, 60, 0.10);
+  border-bottom: 1px solid rgba(139, 94, 60, 0.10);
   background: #fffaf3;
 }
 
@@ -42,16 +58,19 @@
   gap: 10px;
   width: 320px;
   max-width: 100%;
-  padding: 9px 13px;
-  border: 1px solid rgba(139, 94, 60, 0.18);
-  border-radius: 7px;
+  min-height: 38px;
+  padding: 0 13px;
+  border: 1px solid #e9dbce;
+  border-radius: 8px;
   background: #ffffff;
-  color: #9a7b6c;
+  color: #a0785e;
+  transition: border-color 180ms ease,
+              box-shadow 180ms ease;
 }
 
 .requisition-search:focus-within {
   border-color: #b9835a;
-  box-shadow: 0 0 0 3px rgba(185, 131, 90, 0.1);
+  box-shadow: 0 0 0 3px rgba(185, 131, 90, 0.10);
 }
 
 .requisition-search input {
@@ -66,7 +85,7 @@
 }
 
 .requisition-search input::placeholder {
-  color: #a18d85;
+  color: #ad9b91;
 }
 
 .requisition-filters {
@@ -77,20 +96,23 @@
 
 .requisitions-page .filter-select {
   min-width: 145px;
-  height: 36px;
+  height: 38px;
   padding: 0 11px;
-  border: 1px solid rgba(139, 94, 60, 0.18);
-  border-radius: 7px;
+  border: 1px solid #e9dbce;
+  border-radius: 8px;
   outline: none;
   background: #ffffff;
   color: #765342;
   font-family: inherit;
   font-size: 11px;
   cursor: pointer;
+  transition: border-color 180ms ease,
+              box-shadow 180ms ease;
 }
 
 .requisitions-page .filter-select:focus {
   border-color: #b9835a;
+  box-shadow: 0 0 0 3px rgba(185, 131, 90, 0.08);
 }
 
 .requisitions-page .date-filter {
@@ -98,93 +120,278 @@
 }
 
 /* =========================================
-   REQUISITION TABLE
+   REQUISITION TABLE LAYOUT
 ========================================= */
 
 .requisition-table-wrap {
+  width: 100%;
   overflow-x: auto;
   border-top: none;
+  scrollbar-width: thin;
+  scrollbar-color: #d8c2ae #f8f0e7;
 }
 
 .requisition-data-table {
+  width: 100%;
   min-width: 1000px;
+  border-collapse: separate;
+  border-spacing: 0;
 }
 
-.requisition-data-table th {
+/* Table headings */
+.requisition-data-table thead th {
+  padding: 15px 16px;
+  background: #f7eee4;
+  color: #8a6b58;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.10em;
+  text-align: left;
+  text-transform: uppercase;
   white-space: nowrap;
+  border-bottom: 1px solid #eadbcd;
 }
 
-.requisition-data-table td {
+/* Table cells */
+.requisition-data-table tbody td {
+  padding: 15px 16px;
+  border-bottom: 1px solid rgba(139, 94, 60, 0.09);
+  color: #66534b;
+  font-size: 11px;
   vertical-align: middle;
+  transition: background 150ms ease;
 }
 
-.requisition-data-table .req-id {
+/* Alternating row backgrounds */
+.requisition-data-table tbody tr:nth-child(even) {
+  background: #fffaf5;
+}
+
+.requisition-data-table tbody tr:nth-child(odd) {
+  background: #ffffff;
+}
+
+/* Hover effect */
+.requisition-data-table tbody tr:hover {
+  background: #fbf0e5;
+}
+
+/* Request ID */
+.requisition-data-table tbody td:first-child {
+  color: #673544;
+  font-size: 11px;
+  font-weight: 700;
   white-space: nowrap;
 }
 
-.requisition-empty-cell {
-  height: 130px;
-  text-align: center;
-  color: #9a8881;
-  font-size: 12px;
+/* Requester */
+.requisition-data-table tbody td:nth-child(2) {
+  color: #594649;
+  font-weight: 600;
+  white-space: nowrap;
 }
+
+/* Date */
+.requisition-data-table tbody td:nth-child(3) {
+  color: #8c7970;
+  white-space: nowrap;
+}
+
+/* Items and quantity */
+.requisition-data-table thead th:nth-child(4),
+.requisition-data-table thead th:nth-child(5),
+.requisition-data-table tbody td:nth-child(4),
+.requisition-data-table tbody td:nth-child(5) {
+  text-align: center;
+}
+
+/* Purpose */
+.requisition-data-table tbody td:nth-child(6) {
+  max-width: 220px;
+  color: #89766c;
+  line-height: 1.5;
+}
+
+/* Status */
+.requisition-data-table tbody td:nth-child(7) {
+  white-space: nowrap;
+}
+
+/* Actions */
+.requisition-data-table .col-actions,
+.requisition-data-table tbody td:last-child {
+  width: 85px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* Empty/loading table message */
+.requisition-empty-cell {
+  height: 145px;
+  padding: 25px !important;
+  color: #9a8881 !important;
+  font-size: 12px !important;
+  font-weight: 400 !important;
+  text-align: center !important;
+}
+
+/* =========================================
+   REQUISITION STATUS BADGES
+========================================= */
+
+.requisitions-page .status-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 25px;
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-radius: 20px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* Pending */
+.requisitions-page .status-pending {
+  color: #986c2d;
+  background: #fbf0d9;
+  border-color: #f0dfb9;
+}
+
+/* Approved */
+.requisitions-page .status-approved {
+  color: #4d745b;
+  background: #e7f1e8;
+  border-color: #d4e6d7;
+}
+
+/* Rejected */
+.requisitions-page .status-rejected {
+  color: #a34f69;
+  background: #f8e8ec;
+  border-color: #efd2da;
+}
+
+/* For Revision */
+.requisitions-page .status-for-revision {
+  color: #8c4e65;
+  background: #f4dfe5;
+  border-color: #ebcbd5;
+}
+
+/* Fulfilled */
+.requisitions-page .status-fulfilled {
+  color: #49705a;
+  background: #e2eee5;
+  border-color: #d0e3d5;
+}
+
+/* Cancelled */
+.requisitions-page .status-cancelled {
+  color: #806d65;
+  background: #eee7e1;
+  border-color: #e1d6cd;
+}
+
+/* ==========================================
+   TABLE ACTION - VIEW ICON
+========================================== */
+
+.view-requisition-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid #e7d4c4;
+  border-radius: 8px;
+  background: #fff8f0;
+  color: #80543d;
+  cursor: pointer;
+  transition: all 180ms ease;
+}
+
+.view-requisition-btn:hover {
+  border-color: #80543d;
+  background: #80543d;
+  color: #ffffff;
+  transform: translateY(-1px);
+  box-shadow: 0 3px 8px rgba(91, 38, 51, 0.12);
+}
+
+.view-requisition-btn:active {
+  transform: scale(0.95);
+}
+
+.view-requisition-btn:focus-visible {
+  outline: 3px solid rgba(185, 131, 90, 0.25);
+  outline-offset: 2px;
+}
+
+.view-requisition-btn svg {
+  display: block;
+  pointer-events: none;
+}
+
+/* =========================================
+   TABLE FOOTER AND PAGINATION
+========================================= */
 
 .requisition-table-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  padding: 14px 20px;
-  border-top: 1px solid rgba(139, 94, 60, 0.1);
-  color: #8d7971;
+  padding: 16px 22px;
+  border-top: 1px solid rgba(139, 94, 60, 0.10);
+  background: #fffdf9;
+  color: #927d72;
   font-size: 10px;
 }
 
 .requisition-pagination {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 
 .requisition-pagination button {
-  border: 1px solid rgba(139, 94, 60, 0.18);
-  border-radius: 6px;
-  padding: 7px 11px;
-  background: #fffaf3;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid #e7d8ca;
+  border-radius: 7px;
+  background: #ffffff;
   color: #765342;
   font-family: inherit;
   font-size: 10px;
-  transition: background 150ms ease;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 160ms ease;
 }
 
 .requisition-pagination button:not(:disabled):hover {
-  background: #f0e3d3;
+  border-color: #b9835a;
+  background: #f7eee4;
+  color: #5b2633;
 }
 
 .requisition-pagination button:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: not-allowed;
 }
 
 .requisition-pagination span {
+  min-width: 48px;
+  color: #765342;
+  font-size: 10px;
+  font-weight: 600;
+  text-align: center;
   white-space: nowrap;
 }
 
-/* Additional status styles */
-.requisitions-page .status-for-revision {
-  color: #8c4e65;
-  background: #f4dfe5;
-}
-
-.requisitions-page .status-fulfilled {
-  color: #49705a;
-  background: #e2eee5;
-}
-
-.requisitions-page .status-cancelled {
-  color: #806d65;
-  background: #eee7e1;
-}
 
 /* =========================================
    CREATE REQUISITION MODAL
@@ -207,11 +414,14 @@
   display: none;
 }
 
+/* Modal container */
 .requisition-modal {
   display: flex;
   width: 100%;
   max-width: 650px;
-  max-height: min(90vh, 820px);
+  height: 90vh;
+  max-height: min(820px, calc(100dvh - 48px));
+  min-height: 0;
   flex-direction: column;
   overflow: hidden;
   border: 1px solid rgba(139, 94, 60, 0.16);
@@ -226,14 +436,27 @@
     opacity: 0;
     transform: translateY(10px) scale(0.99);
   }
+
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
   }
 }
 
+/* Form fills the remaining modal height */
+.requisition-modal > form {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+/* Modal header */
 .requisition-modal-header {
   display: flex;
+  flex-shrink: 0;
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
@@ -280,11 +503,20 @@
   background: #ead9c9;
 }
 
+/* Scrollable form body */
 .requisition-modal-body {
+  flex: 1 1 0;
+  min-height: 0;
+  height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 22px 26px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #c6a58d #f5eadf;
 }
 
+/* Purpose field */
 .form-field {
   display: flex;
   flex-direction: column;
@@ -399,7 +631,7 @@
   outline-offset: 2px;
 }
 
-/* Requested items */
+/* Requested items heading */
 .requisition-items-heading {
   display: flex;
   align-items: center;
@@ -421,6 +653,7 @@
   font-size: 10px;
 }
 
+/* Add item button */
 .add-item-btn {
   display: flex;
   align-items: center;
@@ -445,10 +678,11 @@
   line-height: 10px;
 }
 
+/* Requested items container */
 .requisition-items-container {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 13px;
 }
 
 .item-row-placeholder {
@@ -461,6 +695,106 @@
   text-align: center;
 }
 
+/* Individual item card */
+.requisition-item-row {
+  padding: 16px;
+  border: 1px solid rgba(139, 94, 60, 0.16);
+  border-radius: 10px;
+  background: #fcf5eb;
+  transition: border-color 180ms ease,
+              box-shadow 180ms ease;
+}
+
+.requisition-item-row:focus-within {
+  border-color: rgba(185, 131, 90, 0.55);
+  box-shadow: 0 3px 12px rgba(91, 38, 51, 0.05);
+}
+
+.requisition-item-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.requisition-item-number {
+  color: #a0785e;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+}
+
+/* Remove item button */
+.requisition-item-row .remove-item-btn {
+  display: grid;
+  width: 27px;
+  height: 27px;
+  place-items: center;
+  border: 1px solid rgba(163, 79, 105, 0.2);
+  border-radius: 7px;
+  background: #fff9f0;
+  color: #a34f69;
+  font-size: 19px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 150ms ease,
+              border-color 150ms ease;
+}
+
+.requisition-item-row .remove-item-btn:hover {
+  border-color: #a34f69;
+  background: #f8e9ec;
+}
+
+/* Item fields */
+.requisition-item-fields {
+  display: grid;
+  grid-template-columns: 1.5fr 0.8fr;
+  gap: 13px;
+}
+
+.requisition-item-row .form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.requisition-item-row .form-group label {
+  color: #594649;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+/* Item dropdown and quantity input */
+.requisition-item-row .form-group select,
+.requisition-item-row .form-group input {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  padding: 0 11px;
+  border: 1px solid rgba(139, 94, 60, 0.2);
+  border-radius: 7px;
+  outline: none;
+  background: #fffdf9;
+  color: #3f3030;
+  font-family: inherit;
+  font-size: 11px;
+  transition: border-color 150ms ease,
+              box-shadow 150ms ease;
+}
+
+.requisition-item-row .form-group select:focus,
+.requisition-item-row .form-group input:focus {
+  border-color: #b9835a;
+  box-shadow: 0 0 0 3px rgba(185, 131, 90, 0.1);
+}
+
+.requisition-item-row .form-group input::placeholder {
+  color: #aa9991;
+}
+
+/* Form note */
 .form-note {
   margin-top: 12px;
   color: #9a8881;
@@ -468,14 +802,18 @@
   line-height: 1.5;
 }
 
-/* Modal footer */
+/* Modal footer - always visible */
 .requisition-modal-footer {
   display: flex;
+  flex: 0 0 auto;
+  flex-shrink: 0;
   justify-content: flex-end;
   gap: 10px;
   padding: 16px 26px;
   border-top: 1px solid rgba(139, 94, 60, 0.12);
   background: #fffaf4;
+  position: relative;
+  z-index: 2;
 }
 
 .secondary-modal-btn,
@@ -510,6 +848,51 @@
 }
 
 /* =========================================
+   RESPONSIVE MODAL
+========================================= */
+
+@media (max-width: 700px) {
+  .requisition-modal-overlay {
+    padding: 10px;
+  }
+
+  .requisition-modal {
+    height: 94dvh;
+    max-height: 94dvh;
+  }
+
+  .requisition-modal-header,
+  .requisition-modal-body {
+    padding-right: 17px;
+    padding-left: 17px;
+  }
+
+  .requisition-modal-footer {
+    padding: 14px 17px;
+  }
+
+  .bulk-option {
+    align-items: flex-start;
+  }
+
+  .requisition-items-heading {
+    align-items: flex-start;
+  }
+}
+
+@media (max-width: 480px) {
+  .requisition-item-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .requisition-item-row {
+    padding: 13px;
+  }
+}
+
+
+
+/* =========================================
    REQUISITION DETAILS DRAWER
 ========================================= */
 
@@ -517,83 +900,165 @@
   position: fixed;
   inset: 0;
   z-index: 110;
+  display: flex;
+  justify-content: flex-end;
+  background: rgba(42, 23, 26, 0.42);
+  backdrop-filter: blur(3px);
 }
 
+.requisition-drawer-overlay.hidden {
+  display: none;
+}
+
+/* Backdrop */
 .drawer-backdrop {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  background: rgba(42, 23, 26, 0.45);
-  backdrop-filter: blur(3px);
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: default;
 }
 
+/* Drawer panel */
 .requisition-drawer {
-  position: absolute;
-  top: 0;
-  right: 0;
+  position: relative;
+  z-index: 1;
   display: flex;
-  width: min(520px, 100%);
+  width: min(540px, 100%);
   height: 100%;
+  min-height: 0;
   flex-direction: column;
-  background: #fff9f0;
+  overflow: hidden;
+  background: #fffaf4;
   box-shadow: -15px 0 45px rgba(35, 17, 20, 0.16);
-  animation: drawerSlideIn 200ms ease-out;
+  animation: drawerSlideIn 220ms ease-out;
 }
 
 @keyframes drawerSlideIn {
   from {
-    transform: translateX(30px);
+    transform: translateX(35px);
     opacity: 0.7;
   }
+
   to {
     transform: translateX(0);
     opacity: 1;
   }
 }
 
+/* Drawer header */
 .drawer-header {
+  position: relative;
   display: flex;
+  flex: 0 0 auto;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
-  padding: 25px 25px 20px;
-  border-bottom: 1px solid rgba(139, 94, 60, 0.13);
+  gap: 18px;
+  padding: 27px 28px 23px;
+  border-bottom: 1px solid #eee0d3;
+  background: #fffdf9;
+}
+
+.drawer-header .modal-eyebrow {
+  margin-bottom: 8px;
+  color: #a47b60;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.15em;
 }
 
 .drawer-header h2 {
-  font-size: 23px;
+  margin: 0;
+  color: #572b37;
+  font-size: 24px;
+  line-height: 1.25;
 }
 
 .drawer-header > div > p:last-child {
-  margin-top: 5px;
-  color: #8d7971;
+  margin-top: 7px;
+  color: #9a8174;
   font-size: 11px;
 }
 
-.drawer-body {
-  flex: 1;
-  overflow-y: auto;
-  padding: 22px 25px;
+/* Close button */
+.drawer-header .modal-close-btn {
+  flex-shrink: 0;
 }
 
+/* Scrollable content */
+.drawer-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 25px 28px;
+  scrollbar-width: thin;
+  scrollbar-color: #d9c4b1 transparent;
+  overscroll-behavior: contain;
+}
+
+.drawer-body::-webkit-scrollbar {
+  width: 6px;
+}
+
+.drawer-body::-webkit-scrollbar-thumb {
+  border-radius: 10px;
+  background: #d9c4b1;
+}
+
+.drawer-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Empty state */
 .drawer-empty-state {
   display: grid;
-  min-height: 180px;
+  min-height: 220px;
   place-items: center;
-  color: #9a8881;
+  color: #a18e83;
   font-size: 12px;
   text-align: center;
 }
 
+/* Fixed footer */
 .drawer-footer {
   display: flex;
+  flex: 0 0 auto;
+  align-items: center;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 10px;
-  padding: 17px 25px;
-  border-top: 1px solid rgba(139, 94, 60, 0.13);
-  background: #fffaf4;
+  padding: 17px 28px;
+  border-top: 1px solid #eee0d3;
+  background: #fffdf9;
 }
+
+/* Mobile drawer */
+@media (max-width: 600px) {
+  .requisition-drawer {
+    width: 100%;
+  }
+
+  .drawer-header {
+    padding: 22px 20px 18px;
+  }
+
+  .drawer-header h2 {
+    font-size: 21px;
+  }
+
+  .drawer-body {
+    padding: 20px;
+  }
+
+  .drawer-footer {
+    padding: 15px 20px;
+  }
+}
+
 
 /* =========================================
    RESPONSIVE ADJUSTMENTS
@@ -660,4 +1125,723 @@
   .requisition-items-heading {
     align-items: flex-start;
   }
+}
+
+/* =========================================
+   REQUESTER EDIT / CANCEL ACTIONS
+========================================= */
+
+.requester-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+
+.requester-action-note {
+  color: #8d7971;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.requester-action-buttons {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.edit-requisition-btn,
+.cancel-requisition-btn {
+  min-height: 36px;
+  border-radius: 7px;
+  padding: 0 14px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  transition: background 150ms ease, border-color 150ms ease;
+}
+
+.edit-requisition-btn {
+  border: 1px solid rgba(91, 38, 51, 0.2);
+  background: #5b2633;
+  color: #ffffff;
+}
+
+.edit-requisition-btn:hover {
+  background: #6c2e3d;
+}
+
+.cancel-requisition-btn {
+  border: 1px solid rgba(163, 79, 105, 0.3);
+  background: #fff9f0;
+  color: #9b405b;
+}
+
+.cancel-requisition-btn:hover {
+  border-color: #a34f69;
+  background: #f8e9ec;
+}
+
+.edit-requisition-btn:disabled,
+.cancel-requisition-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (max-width: 480px) {
+  .requester-action-buttons {
+    flex-direction: column;
+  }
+
+  .requester-action-buttons button {
+    width: 100%;
+  }
+}
+
+
+/* =========================================
+   ENHANCED REQUESTED ITEMS
+========================================= */
+
+/* Individual item card */
+.requisition-item-row {
+  padding: 16px;
+  border: 1px solid rgba(139, 94, 60, 0.16);
+  border-radius: 10px;
+  background: #fcf5eb;
+  transition: border-color 180ms ease,
+              box-shadow 180ms ease;
+}
+
+.requisition-item-row:focus-within {
+  border-color: rgba(185, 131, 90, 0.55);
+  box-shadow: 0 3px 12px rgba(91, 38, 51, 0.05);
+}
+
+/* Item card header */
+.requisition-item-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.requisition-item-number {
+  color: #a0785e;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+}
+
+/* Remove button */
+.requisition-item-row .remove-item-btn {
+  display: grid;
+  width: 27px;
+  height: 27px;
+  place-items: center;
+  border: 1px solid rgba(163, 79, 105, 0.2);
+  border-radius: 7px;
+  background: #fff9f0;
+  color: #a34f69;
+  font-size: 19px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 150ms ease,
+              border-color 150ms ease;
+}
+
+.requisition-item-row .remove-item-btn:hover {
+  border-color: #a34f69;
+  background: #f8e9ec;
+}
+
+/* Item fields layout */
+.requisition-item-fields {
+  display: grid;
+  grid-template-columns: 1.5fr 0.8fr;
+  gap: 13px;
+}
+
+/* Labels */
+.requisition-item-row .form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.requisition-item-row .form-group label {
+  color: #594649;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+/* Dropdown and quantity input */
+.requisition-item-row .form-group select,
+.requisition-item-row .form-group input {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  padding: 0 11px;
+  border: 1px solid rgba(139, 94, 60, 0.2);
+  border-radius: 7px;
+  outline: none;
+  background: #fffdf9;
+  color: #3f3030;
+  font-family: inherit;
+  font-size: 11px;
+  transition: border-color 150ms ease,
+              box-shadow 150ms ease;
+}
+
+.requisition-item-row .form-group select:focus,
+.requisition-item-row .form-group input:focus {
+  border-color: #b9835a;
+  box-shadow: 0 0 0 3px rgba(185, 131, 90, 0.1);
+}
+
+.requisition-item-row .form-group input::placeholder {
+  color: #aa9991;
+}
+
+/* Mobile layout */
+@media (max-width: 480px) {
+  .requisition-item-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .requisition-item-row {
+    padding: 13px;
+  }
+}
+
+/* ==========================================
+   REQUISITION TABLE - VIEW ICON BUTTON
+========================================== */
+
+.view-requisition-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+
+    border: 1px solid #e5cbb8;
+    border-radius: 8px;
+
+    background: #fff7ef;
+    color: #80543d;
+
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.view-requisition-btn:hover {
+    background: #80543d;
+    border-color: #80543d;
+    color: #ffffff;
+    transform: translateY(-1px);
+}
+
+.view-requisition-btn:active {
+    transform: scale(0.95);
+}
+
+.view-requisition-btn svg {
+    display: block;
+    pointer-events: none;
+}
+
+
+
+/* =========================================
+   DRAWER CONTENT - SIMPLE VINTAGE STYLE
+========================================= */
+
+/* Section spacing */
+.drawer-section {
+  margin-bottom: 22px;
+}
+
+.drawer-section-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 11px;
+}
+
+.drawer-section-icon {
+  display: grid;
+  width: 27px;
+  height: 27px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 7px;
+  background: #f3e5d9;
+  color: #80543d;
+  font-size: 10px;
+}
+
+.drawer-section-heading h3 {
+  color: #663b43;
+  font-family: "Playfair Display", serif;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.drawer-section-heading p {
+  margin-top: 2px;
+  color: #a18b7e;
+  font-size: 10px;
+}
+
+/* Request overview */
+.drawer-summary-card {
+  margin-bottom: 22px;
+  padding: 16px;
+  border: 1px solid #ead8c8;
+  border-radius: 9px;
+  background: #f8eee4;
+}
+
+.drawer-summary-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.drawer-section-kicker {
+  color: #a0785e;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+.drawer-summary-top h3 {
+  margin-top: 5px;
+  color: #663b43;
+  font-family: "Playfair Display", serif;
+  font-size: 19px;
+}
+
+.drawer-summary-meta {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed #dfc9b7;
+}
+
+.drawer-summary-meta-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.drawer-summary-meta-item span {
+  color: #a18b7e;
+  font-size: 9px;
+}
+
+.drawer-summary-meta-item strong {
+  color: #65464a;
+  font-size: 11px;
+}
+
+/* Requester information */
+.drawer-info-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+}
+
+.drawer-info-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px;
+  border: 1px solid #eee1d5;
+  border-radius: 8px;
+  background: #fffdf9;
+}
+
+.drawer-info-card span {
+  color: #a18b7e;
+  font-size: 9px;
+}
+
+.drawer-info-card strong {
+  color: #65464a;
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* Purpose */
+.drawer-purpose-card {
+  padding: 14px 16px;
+  border-left: 3px solid #b9835a;
+  border-radius: 4px 8px 8px 4px;
+  background: #fbf3e9;
+}
+
+.drawer-purpose-mark {
+  display: block;
+  margin-bottom: 5px;
+  color: #c49b83;
+  font-family: Georgia, serif;
+  font-size: 25px;
+  line-height: 1;
+}
+
+.drawer-purpose-card p {
+  color: #72564d;
+  font-family: Georgia, serif;
+  font-size: 12px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+/* Item totals */
+.drawer-item-summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+  margin-bottom: 12px;
+}
+
+.drawer-item-summary > div {
+  padding: 12px;
+  border: 1px solid #eadbce;
+  border-radius: 8px;
+  background: #f8eee4;
+}
+
+.drawer-item-summary span {
+  display: block;
+  margin-bottom: 5px;
+  color: #987f70;
+  font-size: 9px;
+}
+
+.drawer-item-summary strong {
+  color: #663b43;
+  font-family: "Playfair Display", serif;
+  font-size: 20px;
+}
+
+/* Requested items */
+.drawer-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.drawer-item-card {
+  padding: 13px;
+  border: 1px solid #eadfd5;
+  border-radius: 8px;
+  background: #fffdf9;
+}
+
+.drawer-item-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+
+.drawer-item-number {
+  color: #a0785e;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.drawer-item-stock-tag {
+  padding: 4px 8px;
+  border-radius: 20px;
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.drawer-item-stock-tag.stock-sufficient {
+  background: #edf3e9;
+  color: #64805c;
+}
+
+.drawer-item-stock-tag.has-shortage {
+  background: #f8e8e6;
+  color: #a34f55;
+}
+
+.drawer-item-card h4 {
+  color: #663b43;
+  font-family: "Playfair Display", serif;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.drawer-item-unit {
+  margin-top: 3px;
+  color: #a18b7e;
+  font-size: 9px;
+}
+
+/* Item quantities */
+.drawer-item-quantities {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed #eadfd5;
+}
+
+.drawer-item-quantities > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.drawer-item-quantities span {
+  color: #a18b7e;
+  font-size: 9px;
+}
+
+.drawer-item-quantities strong {
+  color: #65464a;
+  font-size: 11px;
+}
+
+.drawer-item-quantities .quantity-shortage strong {
+  color: #a34f55;
+}
+
+/* Remarks */
+.drawer-remarks-card {
+  padding: 13px 15px;
+  border: 1px dashed #e3d1c1;
+  border-radius: 8px;
+  background: #fbf5ed;
+  color: #72564d;
+  font-family: Georgia, serif;
+  font-size: 11px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+/* Empty and error states */
+.drawer-no-items,
+.drawer-error-state {
+  padding: 18px;
+  border: 1px dashed #dfcbb9;
+  border-radius: 8px;
+  background: #fffaf4;
+  color: #9a8881;
+  font-size: 11px;
+  text-align: center;
+}
+
+.drawer-error-state strong {
+  color: #a34f55;
+}
+
+.drawer-error-state p {
+  margin-bottom: 0;
+}
+
+/* Mobile drawer content */
+@media (max-width: 480px) {
+  .drawer-info-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .drawer-summary-top {
+    align-items: flex-start;
+  }
+}
+
+
+/* =========================================
+   REQUISITION REVIEW ACTIONS
+========================================= */
+
+.drawer-footer .review-actions {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+/* Review heading */
+
+.review-form-heading {
+    padding-bottom: 14px;
+    border-bottom: 1px solid #eee0d3;
+}
+
+.review-eyebrow {
+    margin: 0 0 5px;
+    color: #b47b62;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+}
+
+.review-form-heading h3 {
+    margin: 0;
+    color: #5b2633;
+    font-family: "Playfair Display", serif;
+    font-size: 20px;
+    font-weight: 600;
+}
+
+.review-description {
+    margin: 4px 0 0;
+    color: #a18478;
+    font-size: 12px;
+}
+
+/* Remarks */
+
+.review-remarks-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.review-remarks-group label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #754653;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.review-remarks-group label span {
+    color: #b69a8d;
+    font-size: 10px;
+    font-weight: 400;
+}
+
+.review-remarks-group textarea {
+    width: 100%;
+    min-height: 82px;
+    resize: vertical;
+    padding: 12px 14px;
+    border: 1px solid #ead5c8;
+    border-radius: 9px;
+    outline: none;
+    background: #fffaf4;
+    color: #5b2633;
+    font-family: "DM Sans", sans-serif;
+    font-size: 12px;
+    line-height: 1.5;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.review-remarks-group textarea::placeholder {
+    color: #bba49a;
+}
+
+.review-remarks-group textarea:focus {
+    border-color: #b47b62;
+    box-shadow: 0 0 0 3px rgba(180, 123, 98, 0.12);
+}
+
+/* Review buttons */
+
+.review-buttons {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+
+.review-buttons button {
+    display: flex;
+    min-height: 46px;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 11px 14px;
+    border-radius: 9px;
+    font-family: "DM Sans", sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 150ms ease;
+}
+
+/* Reject */
+
+.reject-requisition-btn {
+    border: 1px solid #e5b9b8;
+    background: #fff3f0;
+    color: #a44f55;
+}
+
+.reject-requisition-btn:hover {
+    background: #f8e1df;
+    border-color: #c98488;
+}
+
+/* Approve */
+
+.approve-requisition-btn {
+    border: 1px solid #5b2633;
+    background: #5b2633;
+    color: #f6ebdd;
+    box-shadow: 0 4px 10px rgba(91, 38, 51, 0.12);
+}
+
+.approve-requisition-btn:hover {
+    background: #713343;
+    border-color: #713343;
+    transform: translateY(-1px);
+}
+
+/* Button icons */
+
+.review-button-icon {
+    font-size: 17px;
+    line-height: 1;
+}
+
+/* REVIEW REMARKS - FINAL LAYOUT FIX */
+
+.drawer-footer .review-remarks-group {
+    display: block;
+    width: 100%;
+    min-width: 0;
+}
+
+.drawer-footer .review-remarks-group label {
+    display: block;
+    width: 100%;
+    margin-bottom: 8px;
+}
+
+.drawer-footer #reviewRemarks {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 20px;
+    box-sizing: border-box; 
+    padding: 12px 14px;
+    border: 1px solid #ead5c8;
+    border-radius: 9px;
+    background: #fffaf4;
+    color: #5b2633;
+    font-family: "DM Sans", sans-serif;
+    font-size: 13px;
+    resize: vertical;
 }
