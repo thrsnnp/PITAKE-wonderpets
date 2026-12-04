@@ -235,13 +235,7 @@
                     </div>
 
                     
-                        <button
-                            type="button"
-                            class="primary-btn"
-                            id="createPurchaseBtn"
-                        >
-                            + Create Purchase Order
-                        </button>
+                        
 
 
                 </section>
@@ -435,6 +429,7 @@
                 <div class="purchasing-tabs" role="tablist" aria-label="Purchasing sections">
                     <button type="button" class="purchasing-tab active" id="purchaseRequestsTab" role="tab" aria-selected="true" aria-controls="purchaseRequestsSection">Purchase Requests</button>
                     <button type="button" class="purchasing-tab" id="purchaseOrdersTab" role="tab" aria-selected="false" aria-controls="purchaseOrdersSection">Purchase Orders</button>
+                    <button type="button" class="purchasing-tab" id="suppliersTab" role="tab" aria-selected="false" aria-controls="suppliersSection">Suppliers</button>
                 </div>
 
                 <section class="purchasing-panel" id="purchaseRequestsSection" role="tabpanel" aria-labelledby="purchaseRequestsTab">
@@ -638,6 +633,10 @@
 
                 </section>
 
+<section class="purchasing-panel" id="suppliersSection" role="tabpanel" aria-labelledby="suppliersTab" hidden>
+<div class="purchasing-panel-header"><div><h2>Suppliers</h2><p>Manage supplier information and availability.</p></div><button type="button" class="primary-btn" id="addSupplierBtn">+ Add Supplier</button></div>
+<div class="purchasing-toolbar"><input type="search" id="supplierSearch" placeholder="Search suppliers..." aria-label="Search suppliers"><select id="supplierStatusFilter" aria-label="Supplier status"><option value="">All Statuses</option><option>Active</option><option>Inactive</option></select></div>
+<div class="table-container"><table class="purchasing-table"><thead><tr><th>Supplier ID</th><th>Supplier Name</th><th>Contact Person</th><th>Contact Number</th><th>Email</th><th>Address</th><th>Status</th><th>Action</th></tr></thead><tbody id="suppliersBody"><tr><td colspan="8" class="empty-message">Loading suppliers...</td></tr></tbody></table></div><div class="purchasing-table-footer" id="supplierCount"></div></section>
             </div>
 
         </main>
@@ -868,7 +867,8 @@
     // Functional tabs: Purchase Requests is the default.
     const tabPairs = [
         [document.getElementById("purchaseRequestsTab"), document.getElementById("purchaseRequestsSection")],
-        [document.getElementById("purchaseOrdersTab"), document.getElementById("purchaseOrdersSection")]
+        [document.getElementById("purchaseOrdersTab"), document.getElementById("purchaseOrdersSection")],
+        [document.getElementById("suppliersTab"), document.getElementById("suppliersSection")]
     ];
     function switchPurchasingTab(selected) {
         tabPairs.forEach(([button, panel]) => {
@@ -1005,6 +1005,7 @@
 
     </div>
 </div>
+<div class="modal-overlay" id="supplierModal" hidden><div class="purchase-modal" role="dialog" aria-modal="true" aria-labelledby="supplierModalTitle"><div class="purchase-modal-header"><div><h2 id="supplierModalTitle">Add Supplier</h2><p>Enter supplier information.</p></div><button type="button" id="closeSupplierModal" aria-label="Close">&times;</button></div><form id="supplierForm"><div class="purchase-modal-body"><div class="form-grid"><div class="form-group"><label for="supplier_supplier_name">Supplier Name</label><input id="supplier_supplier_name" name="supplier_name" type="text" required></div><div class="form-group"><label for="supplier_contact_person">Contact Person</label><input id="supplier_contact_person" name="contact_person" type="text" required></div><div class="form-group"><label for="supplier_contact_number">Contact Number</label><input id="supplier_contact_number" name="contact_number" type="tel" required></div><div class="form-group"><label for="supplier_email">Email</label><input id="supplier_email" name="email" type="email" required></div><div class="form-group"><label for="supplier_address">Address</label><input id="supplier_address" name="address" type="text" required></div><div class="form-group"><label for="supplier_status">Status</label><select id="supplier_status" name="status"><option>Active</option><option>Inactive</option></select></div></div><p id="supplierFormMessage" role="alert"></p></div><div class="purchase-modal-footer"><button type="button" class="cancel-btn" id="cancelSupplierBtn">Cancel</button><button type="submit" class="primary-btn" id="saveSupplierBtn">Save Supplier</button></div></form></div></div>
 <script type="module" src="../js/purchasing.js"></script>
 <script type="module" src="../js/sidebar.js"></script>
 <!-- MARK AS ORDERED CONFIRMATION -->

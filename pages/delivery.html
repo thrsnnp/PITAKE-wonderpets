@@ -21,6 +21,37 @@
 
     <!-- Delivery-specific styles -->
     <link rel="stylesheet" href="../css/delivery.css">
+<style>
+/* Receiving history inside the supplier purchase order drawer */
+.supplier-receiving-history-card { border: 1px solid #e8d6c7; border-radius: 12px; padding: 14px; margin: 10px 0; background: #fffaf4; color: #604247; }
+.supplier-receiving-history-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.supplier-receiving-history-heading span { font-size: 12px; color: #94736c; }
+.supplier-receiving-history-card p { margin: 7px 0 0; font-size: 12px; line-height: 1.55; }
+.supplier-receiving-history-item { font-weight: 600; }
+
+/* Supplier receiving live summary */
+.receiving-summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:20px 0 22px}
+.receiving-summary-card{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:9px;padding:18px;border:1px solid #e8d6c7;border-radius:14px;background:#fffaf4;color:#604247;font:inherit;cursor:pointer;min-width:0}
+.receiving-summary-card:hover,.receiving-summary-card:focus-visible{border-color:#8b4a55;box-shadow:0 3px 12px #5b27301c;outline:none}
+.receiving-summary-label{font-size:12px;font-weight:600;color:#806269}
+.receiving-summary-value{font-size:30px;font-weight:700;line-height:1;color:#632e3b}
+.receiving-summary-hint{font-size:11px;color:#957b76}
+.receiving-summary-note{font-size:12px;color:#806269;margin:0 0 12px}
+@media(max-width:1000px){.receiving-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:540px){.receiving-summary-grid{grid-template-columns:1fr}}
+
+/* Supplier Delivery Reports */
+.report-filters{display:flex;align-items:end;flex-wrap:wrap;gap:12px;margin:20px 0}
+.report-filters label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:#65404b}
+.report-filters input,.report-filters select{padding:10px;border:1px solid #dcc9c1;border-radius:8px;background:#fffaf4;color:#604247;min-height:40px}
+.report-filters button{min-height:40px}
+.report-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:16px 0}
+.report-stats article{padding:16px;background:#fffaf4;border:1px solid #e8d6c7;border-radius:12px;display:flex;flex-direction:column;gap:8px}
+.report-stats span{font-size:12px;color:#806269}.report-stats strong{font-size:26px;color:#632e3b}
+.report-explanation{font-size:12px;color:#806269;margin:10px 0 16px}
+@media(max-width:900px){.report-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media print{body *{visibility:hidden!important}#deliveryReportsSection,#deliveryReportsSection *{visibility:visible!important}#deliveryReportsSection{position:absolute;top:0;left:0;width:100%;display:block!important}.report-filters{display:none!important}.delivery-table-container{overflow:visible!important}.report-stats{grid-template-columns:repeat(4,1fr)}}
+</style>
 </head>
 
 <body>
@@ -144,8 +175,8 @@
 
                     <button type="button"
                             class="delivery-primary-btn"
-                            id="createDeliveryBtn">
-                        + Create Delivery
+                            id="createDeliveryBtn" hidden>
+                        + Create Delivery Request
                     </button>
                 </section>
 <!-- DELIVERY MODULE NAVIGATION -->
@@ -167,8 +198,305 @@
             aria-selected="false">
         Event Deliveries
     </button>
+    <button type="button" class="delivery-tab" id="deliveryReportsTab" role="tab" aria-selected="false">Delivery Reports</button>
+    <button type="button" class="delivery-tab" id="supplierReturnsTab" role="tab" aria-selected="false">Supplier Returns</button>
 
 </div>
+<!-- SUPPLIER RECEIVING SECTION -->
+<section id="supplierReceivingSection" hidden>
+
+    <div class="delivery-panel">
+        <div class="delivery-modal-body">
+
+            <h2 class="font-display">
+                Supplier Receiving
+            </h2>
+
+            <p>
+                View incoming Purchase Orders,
+                record supplier deliveries,
+                and inspect received items.
+            </p>
+
+           <div id="supplierReceivingContent">
+
+    <!-- LIVE SUPPLIER RECEIVING DASHBOARD -->
+    <div class="receiving-summary-grid" id="receivingSummaryGrid" aria-label="Supplier receiving overview">
+        <button type="button" class="receiving-summary-card" data-summary-filter="all"><span class="receiving-summary-label">Total Purchase Orders</span><strong class="receiving-summary-value" id="receivingTotalPO">—</strong><span class="receiving-summary-hint">View all approved orders</span></button>
+        <button type="button" class="receiving-summary-card" data-summary-filter="Fully Received"><span class="receiving-summary-label">Fully Received</span><strong class="receiving-summary-value" id="receivingFullyReceived">—</strong><span class="receiving-summary-hint">Completed purchase orders</span></button>
+        <button type="button" class="receiving-summary-card" data-summary-filter="Partially Received"><span class="receiving-summary-label">Partially Received</span><strong class="receiving-summary-value" id="receivingPartiallyReceived">—</strong><span class="receiving-summary-hint">Orders with outstanding items</span></button>
+        <button type="button" class="receiving-summary-card" data-summary-filter="pending"><span class="receiving-summary-label">Pending Inspections</span><strong class="receiving-summary-value" id="receivingPendingInspections">—</strong><span class="receiving-summary-hint">Click to show orders needing inspection</span></button>
+    </div>
+    <p class="receiving-summary-note" id="receivingSummaryNote" role="status" aria-live="polite">Loading receiving overview...</p>
+
+    <!-- SUPPLIER RECEIVING TOOLBAR -->
+    <div class="delivery-toolbar">
+
+        <input
+            type="search"
+            id="supplierReceivingSearch"
+            placeholder="Search purchase orders..."
+            aria-label="Search supplier purchase orders"
+        >
+
+        <select
+            id="supplierReceivingStatusFilter"
+            aria-label="Filter purchase order status"
+        >
+            <option value="">All statuses</option>
+            <option value="Ordered">Ordered</option>
+            <option value="Partially Received">
+                Partially Received
+            </option>
+            <option value="Fully Received">
+                Fully Received
+            </option>
+        </select>
+
+    </div>
+
+    <!-- SUPPLIER RECEIVING TABLE -->
+    <div class="delivery-table-container">
+
+        <table class="delivery-table">
+
+            <thead>
+                <tr>
+                    <th>PO Number</th>
+                    <th>Supplier</th>
+                    <th>Order Date</th>
+                    <th>Items</th>
+                    <th>Total Amount</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+
+            <tbody id="supplierReceivingTableBody">
+                <tr>
+                    <td colspan="7" class="delivery-empty">
+                        Loading purchase orders...
+                    </td>
+                </tr>
+            </tbody>
+
+        </table>
+
+    </div>
+
+    <!-- TABLE FOOTER -->
+    <div class="delivery-table-footer">
+        <span id="supplierReceivingCount">
+            Showing 0 purchase orders
+        </span>
+    </div>
+
+</div>
+
+        </div>
+    </div>
+<!-- SUPPLIER RECEIVING DETAILS DRAWER -->
+<div id="supplierPODetailsOverlay" class="supplier-po-overlay" hidden>
+    <aside id="supplierPODetails" class="supplier-po-details">
+
+        <header class="supplier-po-details-header">
+            <div>
+                <span class="supplier-po-eyebrow">SUPPLIER RECEIVING</span>
+                <h3 id="supplierPODetailsTitle">Purchase Order</h3>
+                <span class="supplier-po-subtitle">
+                    Purchase order information and receiving
+                </span>
+            </div>
+
+            <button
+                type="button"
+                id="closeSupplierPODetails"
+                aria-label="Close purchase order details"
+            >
+                &times;
+            </button>
+        </header>
+
+        <div id="supplierPODetailsContent" class="supplier-po-body"></div>
+
+        <footer id="supplierPOFooter" class="supplier-po-footer"></footer>
+
+    </aside>
+</div>
+
+<!-- GOODS INSPECTION MODAL -->
+<div id="goodsInspectionOverlay" class="goods-receipt-overlay" hidden>
+    <div class="goods-receipt-modal">
+
+        <div class="goods-receipt-header">
+            <div>
+                <span class="supplier-po-eyebrow">
+                    QUALITY INSPECTION
+                </span>
+                <h3>Inspect Received Items</h3>
+                <p id="goodsInspectionReceipt">
+                    Goods Receipt
+                </p>
+            </div>
+
+            <button
+                type="button"
+                id="closeGoodsInspection"
+                aria-label="Close"
+            >
+                &times;
+            </button>
+        </div>
+
+        <form id="goodsInspectionForm">
+            <div class="goods-receipt-body">
+                <div class="goods-receipt-field">
+                    <h4>Products to Inspect</h4>
+                    <p class="goods-receipt-note">Accepted plus rejected must equal the received quantity.</p>
+                    <div id="goodsInspectionItemRows"></div>
+                </div>
+                <p class="goods-receipt-note">Only accepted items increase inventory after inspection.</p>
+
+<!-- GOODS INSPECTION FEEDBACK -->
+<p
+    id="goodsInspectionMessage"
+    class="goods-inspection-message"
+    role="status"
+    aria-live="polite"
+    hidden
+></p>
+
+            </div>
+
+            <div class="goods-receipt-footer">
+                <button
+                    type="button"
+                    id="cancelGoodsInspection"
+                >
+                    Cancel
+                </button>
+
+                <button
+                    type="submit"
+                    id="submitGoodsInspection"
+                >
+                    Finalize Inspection
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- CREATE GOODS RECEIPT MODAL -->
+<div id="goodsReceiptOverlay" class="goods-receipt-overlay" hidden>
+    <div class="goods-receipt-modal" role="dialog" aria-modal="true" aria-labelledby="goodsReceiptTitle">
+        <div class="goods-receipt-header">
+            <div>
+                <span class="supplier-po-eyebrow">SUPPLIER RECEIVING</span>
+                <h3 id="goodsReceiptTitle">Create Goods Receipt</h3>
+                <p id="goodsReceiptPO">Purchase Order</p>
+            </div>
+            <button type="button" id="closeGoodsReceipt" aria-label="Close goods receipt form">&times;</button>
+        </div>
+
+        <form id="goodsReceiptForm">
+            <div class="goods-receipt-body">
+
+<div class="goods-receipt-field">
+    <h4>Products to Receive</h4>
+
+    <p class="goods-receipt-note">
+        Enter the actual delivered quantity for each product.
+        Leave the quantity as 0 if the product was not delivered.
+    </p>
+
+    <div id="goodsReceiptItemRows"></div>
+</div>
+
+                <label for="goodsReceiptRemarks">Receiving Remarks (Optional)</label>
+                <textarea id="goodsReceiptRemarks" rows="3" placeholder="Enter supplier delivery notes or remarks..."></textarea>
+                <p class="goods-receipt-note">
+                    Creating a goods receipt records the supplier delivery for inspection.
+                    Inventory stock is not updated until accepted items are inspected and finalized.
+                </p>
+            </div>
+            <div class="goods-receipt-footer">
+                <button type="button" id="cancelGoodsReceipt">Cancel</button>
+                <button type="submit" id="submitGoodsReceipt">Create Goods Receipt</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+</div>
+</section>
+
+
+<!-- SUPPLIER DELIVERY REPORTS (read-only) -->
+<section id="deliveryReportsSection" class="delivery-panel supplier-report" hidden>
+  <div class="delivery-modal-body">
+    <h2 class="font-display">Supplier Delivery Reports</h2>
+    <p>Review supplier receipts, inspection results, and outstanding quantities.</p>
+    <div class="report-filters">
+      <label>From <input type="date" id="reportFrom"></label>
+      <label>To <input type="date" id="reportTo"></label>
+      <label>Supplier <select id="reportSupplier"><option value="">All suppliers</option></select></label>
+      <button type="button" class="delivery-primary-btn" id="reportRefresh">Apply Filters</button>
+      <button type="button" class="delivery-primary-btn" id="reportCSV">Export CSV</button>
+      <button type="button" class="delivery-primary-btn" id="reportPrint">Print Report</button>
+    </div>
+    <p id="reportMessage" role="status" aria-live="polite">Select Delivery Reports to load records.</p>
+    <div class="report-stats">
+      <article><span>Total Received</span><strong id="reportReceived">—</strong></article>
+      <article><span>Total Accepted</span><strong id="reportAccepted">—</strong></article>
+      <article><span>Total Rejected</span><strong id="reportRejected">—</strong></article>
+      <article><span>Outstanding (All Approved POs)</span><strong id="reportOutstanding">—</strong></article>
+    </div>
+    <p class="report-explanation">Date filters apply to goods receipt dates. Outstanding quantity is calculated from all approved purchase orders for the selected supplier, regardless of receipt date.</p>
+    <div class="delivery-table-container"><table class="delivery-table">
+      <thead><tr><th>Receipt</th><th>Date</th><th>PO</th><th>Supplier</th><th>Product</th><th>Received</th><th>Accepted</th><th>Rejected</th><th>Inspection</th></tr></thead>
+      <tbody id="reportRows"><tr><td colspan="9">Loading...</td></tr></tbody>
+    </table></div>
+  </div>
+</section>
+
+
+<!-- SUPPLIER RETURNS -->
+<section id="supplierReturnsSection" class="delivery-panel" hidden>
+ <div class="delivery-modal-body">
+  <h2 class="font-display">Supplier Returns</h2>
+  <p>Track rejected inspected goods returned to suppliers. This does not change inventory.</p>
+  <div class="report-stats" id="returnStats">
+   <article><span>Pending</span><strong id="returnPending">—</strong></article>
+   <article><span>Returned</span><strong id="returnReturned">—</strong></article>
+   <article><span>Awaiting Replacement</span><strong id="returnAwaiting">—</strong></article>
+   <article><span>Completed</span><strong id="returnCompleted">—</strong></article>
+  </div>
+  <div class="report-filters">
+   <button type="button" class="delivery-primary-btn" id="newSupplierReturn">+ Create Return</button>
+   <button type="button" class="delivery-primary-btn" id="refreshSupplierReturns">Refresh</button>
+   <label>Status <select id="supplierReturnStatusFilter"><option value="">All statuses</option><option>Pending</option><option>Returned</option><option>Awaiting Replacement</option><option>Completed</option></select></label>
+  </div>
+  <p id="supplierReturnsMessage" role="status" aria-live="polite"></p>
+  <div class="delivery-table-container"><table class="delivery-table"><thead><tr><th>Return</th><th>Receipt</th><th>Product</th><th>Quantity</th><th>Reason</th><th>Status</th><th>Action</th></tr></thead><tbody id="supplierReturnsRows"><tr><td colspan="7">Loading...</td></tr></tbody></table></div>
+ </div>
+</section>
+<div id="supplierReturnModal" class="goods-receipt-overlay" hidden>
+ <div class="goods-receipt-modal" role="dialog" aria-modal="true" aria-labelledby="supplierReturnModalTitle">
+  <div class="goods-receipt-header"><div><span class="supplier-po-eyebrow">SUPPLIER RETURNS</span><h3 id="supplierReturnModalTitle">Create Supplier Return</h3></div><button type="button" id="closeSupplierReturn" aria-label="Close">&times;</button></div>
+  <form id="supplierReturnForm"><div class="goods-receipt-body">
+   <label for="returnRejectedItem">Rejected inspection item</label><select id="returnRejectedItem" required></select>
+   <p id="returnAvailableInfo" class="goods-receipt-note"></p>
+   <label for="returnQuantity">Quantity to return</label><input id="returnQuantity" type="number" min="1" step="1" required>
+   <label for="returnReason">Return reason</label><select id="returnReason" required><option value="Damaged">Damaged</option><option value="Defective">Defective</option><option value="Wrong Item">Wrong Item</option><option value="Other">Other</option></select>
+   <label for="returnRemarks">Remarks (optional)</label><textarea id="returnRemarks" rows="3"></textarea>
+   <p id="returnFormMessage" role="status" aria-live="polite"></p>
+  </div><div class="goods-receipt-footer"><button type="button" id="cancelSupplierReturn">Cancel</button><button type="submit" id="submitSupplierReturn">Create Return</button></div></form>
+ </div>
+</div>
+
+<!-- EVENT DELIVERIES SECTION -->
+<div id="eventDeliveriesSection" hidden>
                 <!-- DELIVERY STATISTICS -->
                 <section class="delivery-stats">
 
@@ -213,7 +541,6 @@
                     </article>
 
                 </section>
-
                 <!-- DELIVERY TABLE -->
                 <section class="delivery-panel">
 
@@ -235,7 +562,7 @@
                             <option value="Released">Released</option>
                             <option value="Partially Returned">Partially Returned</option>
                             <option value="Returned">Returned</option>
-                            <option value="Completed">Completed</option>
+                            <option value="Cancelled">Cancelled</option>
                         </select>
 
                         <select id="deliveryRequesterFilter"
@@ -284,6 +611,9 @@
 
                 </section>
 
+</div>
+<!-- END EVENT DELIVERIES SECTION -->
+
             </div>
 
         </main>
@@ -304,10 +634,10 @@
         <div class="delivery-modal-header">
             <div>
                 <h2 class="font-display" id="createDeliveryTitle">
-                    Create Delivery
+                    Create Delivery Request
                 </h2>
                 <p>
-                    Assign inventory and personnel to an upcoming event.
+                    Request inventory for an upcoming event.
                 </p>
             </div>
 
@@ -350,23 +680,13 @@
                     </div>
 
                     <div class="delivery-form-group">
-                        <label for="deliveryPersonnel">Assigned Personnel</label>
-                        <select id="deliveryPersonnel"
-                                name="personnel"
-                                required>
-                            <option value="">Select personnel</option>
-                        </select>
+                        <label for="deliveryClientName">Client Name</label>
+                        <input id="deliveryClientName" type="text" required>
                     </div>
-
-                    <div class="delivery-form-group">
-                        <label for="deliveryRequisition">Related Requisition</label>
-                        <select id="deliveryRequisition"
-                                name="requisition"
-                                required>
-                            <option value="">Select requisition</option>
-                        </select>
+                    <div class="delivery-form-group delivery-full-width">
+                        <label for="deliveryRemarks">Remarks (optional)</label>
+                        <textarea id="deliveryRemarks" rows="2"></textarea>
                     </div>
-
                 </div>
 
                 <div class="delivery-items-form">
@@ -394,7 +714,7 @@
 
                 <button type="submit"
                         class="delivery-primary-btn">
-                    Create Delivery
+                    Create Delivery Request
                 </button>
             </div>
 
@@ -446,7 +766,7 @@
                     <strong id="detailRequester">—</strong>
                 </div>
                 <div>
-                    <span>ASSIGNED TO</span>
+                    <span>PREPARED BY</span>
                     <strong id="detailPersonnel">—</strong>
                 </div>
                 <div>

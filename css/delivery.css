@@ -739,3 +739,696 @@
         grid-column: 1 / -1;
     }
 }
+/* ==========================================
+   DELIVERY MODULE NAVIGATION TABS
+   ========================================== */
+
+.delivery-tabs {
+    display: flex;
+    align-items: center;
+    gap: 28px;
+    margin-bottom: 24px;
+    border-bottom: 1px solid #E9DED1;
+    padding: 0 12px;
+}
+
+.delivery-tab {
+    position: relative;
+    background: transparent;
+    border: none;
+    border-bottom: 3px solid transparent;
+    border-radius: 0;
+    padding: 14px 6px;
+    color: #9A7770;
+    font-family: "DM Sans", sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: color 0.2s ease;
+}
+
+.delivery-tab:hover {
+    color: #5B2633;
+}
+
+.delivery-tab.active {
+    color: #5B2633;
+    border-bottom-color: #5B2633;
+}
+
+@media (max-width: 650px) {
+    .delivery-tabs {
+        gap: 16px;
+        overflow-x: auto;
+    }
+
+    .delivery-tab {
+        white-space: nowrap;
+        font-size: 12px;
+    }
+}
+/* ==========================================
+   SUPPLIER PO DETAILS DRAWER
+   ========================================== */
+
+.supplier-po-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    background: rgba(32, 15, 21, 0.55);
+    display: flex;
+    justify-content: flex-end;
+}
+
+.supplier-po-overlay[hidden] {
+    display: none;
+}
+
+.supplier-po-details {
+    width: min(540px, 100%);
+    height: 100%;
+    background: #fffaf3;
+    box-shadow: -8px 0 30px rgba(0, 0, 0, 0.15);
+    overflow-y: auto;
+    padding: 28px;
+    animation: supplierDrawerSlide 0.25s ease-out;
+}
+
+.supplier-po-details-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 20px;
+    margin-bottom: 24px;
+    border-bottom: 1px solid #e8d8c9;
+}
+
+.supplier-po-details-header h3 {
+    color: #5B2633;
+    font-size: 24px;
+    font-weight: 700;
+}
+
+#closeSupplierPODetails {
+    border: none;
+    background: transparent;
+    color: #5B2633;
+    cursor: pointer;
+    font-size: 14px;
+}
+
+.supplier-po-products {
+    margin-top: 28px;
+}
+
+.supplier-po-products h4 {
+    color: #5B2633;
+    margin-bottom: 14px;
+}
+
+@keyframes supplierDrawerSlide {
+    from {
+        transform: translateX(100%);
+    }
+
+    to {
+        transform: translateX(0);
+    }
+}
+/* FIX SUPPLIER RECEIVING DRAWER */
+
+#supplierPODetailsOverlay {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 9999;
+    background: rgba(32, 15, 21, 0.55);
+    display: flex;
+    justify-content: flex-end;
+    align-items: stretch;
+}
+
+#supplierPODetailsOverlay[hidden] {
+    display: none !important;
+}
+
+#supplierPODetails {
+    position: relative;
+    flex: 0 0 min(540px, 100vw);
+    width: min(540px, 100vw);
+    height: 100%;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 28px;
+    background: #fffaf3;
+    overflow-y: auto;
+    overflow-x: hidden;
+    z-index: 1;
+}
+
+#supplierPODetailsContent {
+    display: block;
+    width: 100%;
+    position: static;
+}
+
+#supplierPODetailsContent > * {
+    max-width: 100%;
+}
+
+/* ==========================================
+   PITAKE SUPPLIER RECEIVING DRAWER
+   ========================================== */
+
+#supplierPODetailsOverlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: flex;
+    justify-content: flex-end;
+    background: rgba(31, 14, 20, 0.55);
+}
+
+#supplierPODetailsOverlay[hidden] {
+    display: none !important;
+}
+
+#supplierPODetails {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 0 0 min(540px, 100vw);
+    width: min(540px, 100vw);
+    height: 100%;
+    padding: 0;
+    margin: 0;
+    box-sizing: border-box;
+    overflow: hidden;
+    background: #fffaf3;
+    box-shadow: -8px 0 35px rgba(0, 0, 0, 0.15);
+    animation: supplierDrawerSlide 0.25s ease-out;
+}
+
+/* HEADER */
+
+#supplierPODetails .supplier-po-details-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-shrink: 0;
+    padding: 24px 28px;
+    margin: 0;
+    border-bottom: 1px solid #eaded0;
+}
+
+.supplier-po-eyebrow {
+    display: block;
+    margin-bottom: 8px;
+    color: #b77858;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+}
+
+#supplierPODetailsTitle {
+    margin: 0;
+    color: #5b2633;
+    font-family: Georgia, serif;
+    font-size: 27px;
+    line-height: 1.25;
+}
+
+.supplier-po-subtitle {
+    display: block;
+    margin-top: 6px;
+    color: #9a8177;
+    font-size: 12px;
+}
+
+#closeSupplierPODetails {
+    flex-shrink: 0;
+    border: none;
+    background: transparent;
+    color: #8a6c64;
+    font-size: 26px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+/* SCROLLABLE BODY */
+
+#supplierPODetailsContent {
+    display: block;
+    position: static;
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+    padding: 24px 28px;
+    box-sizing: border-box;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+/* SUMMARY CARD */
+
+.supplier-po-summary {
+    padding: 20px;
+    margin-bottom: 24px;
+    background: #f7eee3;
+    border: 1px solid #ebd9c5;
+    border-radius: 14px;
+}
+
+.supplier-po-summary-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.supplier-po-small-label {
+    color: #9a8177;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.7px;
+}
+
+.supplier-po-amount {
+    color: #5b2633;
+    font-size: 30px;
+    font-weight: 800;
+}
+
+.supplier-po-status {
+    padding: 6px 11px;
+    border-radius: 20px;
+    background: #fff0d2;
+    color: #a16a25;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.supplier-po-status.is-complete {
+    background: #e5f3e9;
+    color: #36734d;
+}
+
+/* INFORMATION GRID */
+
+.supplier-po-info-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px 16px;
+    padding-bottom: 24px;
+    border-bottom: 1px solid #eaded0;
+}
+
+.supplier-po-info-label {
+    display: block;
+    margin-bottom: 6px;
+    color: #987b70;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+}
+
+.supplier-po-info-value {
+    color: #604a48;
+    font-size: 13px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+/* ORDERED PRODUCTS */
+
+#supplierPODetails .supplier-po-products {
+    margin-top: 24px;
+}
+
+.supplier-po-section-heading {
+    margin-bottom: 16px;
+}
+
+.supplier-po-section-heading h4 {
+    margin: 0 0 5px;
+    color: #604a48;
+    font-size: 16px;
+}
+
+.supplier-po-section-heading p {
+    margin: 0;
+    color: #a18b82;
+    font-size: 12px;
+}
+
+.supplier-po-product-card {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px;
+    margin-bottom: 10px;
+    background: #f7f0e7;
+    border-radius: 12px;
+}
+
+.supplier-po-product-name {
+    color: #5b2633;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.supplier-po-product-meta {
+    margin-top: 8px;
+    color: #a18b82;
+    font-size: 11px;
+}
+
+.supplier-po-product-total {
+    flex-shrink: 0;
+    color: #604a48;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+/* FIXED FOOTER */
+
+#supplierPOFooter {
+    flex-shrink: 0;
+    padding: 18px 24px;
+    border-top: 1px solid #eaded0;
+    background: #fffaf3;
+}
+
+.supplier-po-primary-btn {
+    display: block;
+    width: 100%;
+    padding: 13px 18px;
+    border: none;
+    border-radius: 8px;
+    background: #5b2633;
+    color: white;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.supplier-po-primary-btn:hover {
+    background: #713345;
+}
+
+@keyframes supplierDrawerSlide {
+    from { transform: translateX(100%); }
+    to { transform: translateX(0); }
+}
+
+@media (max-width: 480px) {
+    #supplierPODetails .supplier-po-details-header,
+    #supplierPODetailsContent {
+        padding-left: 18px;
+        padding-right: 18px;
+    }
+}
+/* GOODS RECEIPT MODAL */
+
+.goods-receipt-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 10001;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(31, 14, 20, 0.6);
+}
+
+.goods-receipt-overlay[hidden] {
+    display: none !important;
+}
+
+.goods-receipt-modal {
+    width: min(480px, 100%);
+    max-height: 90vh;
+    overflow-y: auto;
+    background: #fffaf3;
+    border-radius: 14px;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.2);
+}
+
+.goods-receipt-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    padding: 24px;
+    border-bottom: 1px solid #eaded0;
+}
+
+.goods-receipt-header h3 {
+    margin: 4px 0;
+    color: #5b2633;
+    font-family: Georgia, serif;
+    font-size: 24px;
+}
+
+.goods-receipt-header p {
+    color: #987b70;
+    font-size: 13px;
+}
+
+#closeGoodsReceipt {
+    border: none;
+    background: transparent;
+    color: #8a6c64;
+    font-size: 25px;
+    cursor: pointer;
+}
+
+.goods-receipt-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 24px;
+}
+
+.goods-receipt-body label {
+    color: #604a48;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+#goodsReceiptRemarks {
+    width: 100%;
+    padding: 12px;
+    box-sizing: border-box;
+    border: 1px solid #dfd0c2;
+    border-radius: 8px;
+    background: white;
+    font: inherit;
+    resize: vertical;
+}
+
+.goods-receipt-note {
+    color: #987b70;
+    font-size: 12px;
+}
+
+.goods-receipt-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 18px 24px;
+    border-top: 1px solid #eaded0;
+}
+
+.goods-receipt-footer button {
+    padding: 11px 16px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-weight: 600;
+}
+
+#cancelGoodsReceipt {
+    border: 1px solid #dfd0c2;
+    background: transparent;
+    color: #5b2633;
+}
+
+#submitGoodsReceipt {
+    border: none;
+    background: #5b2633;
+    color: white;
+}
+
+/* ==========================================
+   GOODS INSPECTION MODAL
+   ========================================== */
+
+#goodsInspectionOverlay .goods-receipt-modal {
+    max-width: 520px;
+    width: calc(100% - 32px);
+    max-height: 90vh;
+    overflow-y: auto;
+}
+
+#goodsInspectionOverlay .goods-receipt-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+#goodsInspectionOverlay .goods-receipt-body label {
+    color: #5B2633;
+    font-size: 13px;
+    font-weight: 600;
+    margin-top: 8px;
+}
+
+#goodsInspectionOverlay input,
+#goodsInspectionOverlay select,
+#goodsInspectionOverlay textarea {
+    width: 100%;
+    padding: 11px 13px;
+    border: 1px solid #d8c8c9;
+    border-radius: 8px;
+    background: #FFFAF3;
+    color: #33272b;
+    font: inherit;
+    box-sizing: border-box;
+}
+
+#goodsInspectionOverlay input:focus,
+#goodsInspectionOverlay select:focus,
+#goodsInspectionOverlay textarea:focus {
+    outline: none;
+    border-color: #5B2633;
+    box-shadow: 0 0 0 3px rgba(91, 38, 51, 0.12);
+}
+
+#inspectionItemName {
+    font-size: 16px;
+    font-weight: 700;
+    color: #5B2633;
+    margin: 0 0 8px;
+}
+
+#goodsInspectionOverlay .goods-receipt-note {
+    margin-top: 12px;
+    line-height: 1.5;
+}
+
+/* Keep the inspection modal hidden until opened */
+#goodsInspectionOverlay[hidden] {
+    display: none !important;
+}
+
+@media (max-width: 600px) {
+    #goodsInspectionOverlay .goods-receipt-modal {
+        width: calc(100% - 24px);
+        max-height: 92vh;
+    }
+}
+
+/* ==========================================
+   GOODS INSPECTION FEEDBACK
+   ========================================== */
+
+.goods-inspection-message {
+    padding: 12px 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    line-height: 1.5;
+    margin-top: 10px;
+}
+
+.goods-inspection-message.is-error {
+    background: #fce9e9;
+    color: #922d3a;
+    border: 1px solid #e8b8bf;
+}
+
+.goods-inspection-message.is-success {
+    background: #e7f3eb;
+    color: #286447;
+    border: 1px solid #b9d9c4;
+}
+
+.goods-inspection-message[hidden] {
+    display: none !important;
+}
+/* Multi-item receiving and inspection */
+
+#goodsReceiptItemRows,
+#goodsInspectionItemRows {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-top: 16px;
+}
+
+.receiving-item-card,
+.inspection-item-card {
+    padding: 18px;
+    background: #fffaf4;
+    border: 1px solid #e6d6c8;
+    border-radius: 12px;
+}
+
+.receiving-item-card h4,
+.inspection-item-card h4 {
+    color: #5b2633;
+    margin-bottom: 8px;
+}
+
+.receiving-item-card p,
+.inspection-item-card p {
+    color: #806b62;
+    font-size: 13px;
+    margin-bottom: 12px;
+}
+
+.receiving-item-card input,
+.inspection-item-card input,
+.inspection-item-card select,
+.inspection-item-card textarea {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #d8c7b8;
+    border-radius: 8px;
+    background: #fff;
+    margin-top: 6px;
+}
+
+.inspection-item-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.inspection-item-card label {
+    display: block;
+    margin-bottom: 12px;
+}
+
+@media (max-width: 650px) {
+    .inspection-item-fields {
+        grid-template-columns: 1fr;
+    }
+}
+/* Event delivery request inventory search */
+#createDeliveryBtn[hidden] { display: none !important; }
+.event-item-picker { display: grid; gap: 6px; min-width: 0; }
+.event-request-row { align-items: start; }
+.event-stock-warning { grid-column: 1 / -1; font-size: 12px; margin: 0; color: #42634a; }
+.event-stock-warning.has-shortage { color: #92551a; background: #fff0d2; padding: 8px; border-radius: 6px; }
+.delivery-status-cancelled { background: #eee5e2; color: #765c52; }
+
+/* Event inventory autocomplete */
+.event-search-results[hidden] { display: none !important; }
+.event-search-results { background: #fffaf4; border: 1px solid #d8c7b8; border-radius: 8px; max-height: 220px; overflow-y: auto; }
+.event-search-option { display: grid; gap: 4px; width: 100%; text-align: left; padding: 10px 12px; border: 0; border-bottom: 1px solid #eee2d6; background: transparent; color: #5b2633; cursor: pointer; }
+.event-search-option:hover, .event-search-option:focus-visible { background: #f0e2d4; }
+.event-search-option small { color: #42634a; }
+.event-search-empty { padding: 12px; margin: 0; color: #795e51; }

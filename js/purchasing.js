@@ -822,6 +822,7 @@ supabase
 );
 
         populateSuppliers();
+        renderSuppliers();
         populateItems();
         renderPurchaseOrders();
 
@@ -1837,28 +1838,6 @@ document.addEventListener(
             }
         );
 
-        /* Disable unlinked Purchase Orders */
-
-        const generalCreateButton =
-            $("createPurchaseBtn");
-
-        if (generalCreateButton) {
-            generalCreateButton.disabled = true;
-
-            generalCreateButton.title =
-                "Select Create PO from an Approved " +
-                "requisition with a shortage.";
-
-            generalCreateButton.addEventListener(
-                "click",
-                (event) => {
-                    event.preventDefault();
-                    event.stopImmediatePropagation();
-                },
-                true
-            );
-        }
-
         /* Purchase Order form submission */
 
         $("purchaseForm")?.addEventListener(
@@ -1976,3 +1955,75 @@ $("markAsOrderedBtn")?.addEventListener(
 
     }
 );
+
+// Supplier management
+let editingSupplierId = null;
+let savingSupplier = false;
+const supplierFields = ["supplier_name", "contact_person", "contact_number", "email", "address", "status"];
+function renderSuppliers() {
+    const search = $("supplierSearch").value.trim().toLowerCase();
+    const status = $("supplierStatusFilter").value;
+    const rows = suppliers.filter(s => (!status || s.status === status) && [s.supplier_id, ...supplierFields.map(k => s[k])].join(" ").toLowerCase().includes(search));
+    $("suppliersBody").innerHTML = rows.length ? rows.map(s => `<tr><td>${escapeHTML(s.supplier_id)}</td>${supplierFields.slice(0,-1).map(k => `<td>${escapeHTML(s[k] ?? "—")}</td>`).join("")}<td><span class="po-status po-status-${s.status === "Active" ? "approved" : "cancelled"}">${escapeHTML(s.status)}</span></td><td><button type="button" class="view-order-btn edit-supplier" data-id="${escapeHTML(s.supplier_id)}">Edit</button></td></tr>`).join("") : '<tr><td colspan="8" class="empty-message">No matching suppliers found.</td></tr>';
+    setText("supplierCount", `Showing ${rows.length} of ${suppliers.length} suppliers`);
+}
+async function refreshSuppliers() {
+    const {data,error} = await supabase.from("suppliers").select("*").order("supplier_name");
+    if (error) throw error;
+    suppliers = data ?? [];
+    const filter = $("supplierFilter").value;
+    populateSuppliers();
+    $("supplierFilter").value = filter;
+    renderSuppliers();
+    renderPurchaseOrders();
+}
+function openSupplierForm(s = null) {
+    if (savingSupplier) return;
+    editingSupplierId = s?.supplier_id ?? null;
+    $("supplierForm").reset();
+    supplierFields.forEach(k => { $("supplier_" + k).value = s?.[k] ?? (k === "status" ? "Active" : ""); });
+    setText("supplierModalTitle", s ? "Edit Supplier" : "Add Supplier");
+    setText("supplierFormMessage", "");
+    $("supplierModal").hidden = false;
+    $("supplier_supplier_name").focus();
+}
+function closeSupplierForm() {
+    if (savingSupplier) return;
+    $("supplierModal").hidden = true;
+    $("addSupplierBtn").focus();
+}
+document.addEventListener("DOMContentLoaded", () => {
+    $("suppliersTab").addEventListener("click", async () => {
+        try { await refreshSuppliers(); } catch (e) { $("suppliersBody").innerHTML = `<tr><td colspan="8" class="empty-message">${escapeHTML(e.message)}</td></tr>`; }
+    });
+    $("supplierSearch").addEventListener("input", renderSuppliers);
+    $("supplierStatusFilter").addEventListener("change", renderSuppliers);
+    $("addSupplierBtn").addEventListener("click", () => openSupplierForm());
+    $("suppliersBody").addEventListener("click", e => {
+        const b = e.target.closest(".edit-supplier");
+        if (b) { const s = suppliers.find(s => String(s.supplier_id) === b.dataset.id); if (s) openSupplierForm(s); }
+    });
+    $("closeSupplierModal").addEventListener("click", closeSupplierForm);
+    $("cancelSupplierBtn").addEventListener("click", closeSupplierForm);
+    $("supplierModal").addEventListener("click", e => { if (e.target === $("supplierModal")) closeSupplierForm(); });
+    document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("supplierModal").hidden) closeSupplierForm(); });
+    $("supplierForm").addEventListener("submit", async e => {
+        e.preventDefault();
+        if (savingSupplier) return;
+        const payload = Object.fromEntries(supplierFields.map(k => [k, $("supplier_" + k).value.trim()]));
+        if (supplierFields.some(k => !payload[k])) { setText("supplierFormMessage", "Please complete all fields."); return; }
+        savingSupplier = true;
+        $("saveSupplierBtn").disabled = true;
+        setText("supplierFormMessage", "Saving...");
+        try {
+            const query = editingSupplierId === null ? supabase.from("suppliers").insert(payload) : supabase.from("suppliers").update(payload).eq("supplier_id", editingSupplierId);
+            const {data,error} = await query.select("supplier_id").single();
+            if (error) throw error;
+            if (!data) throw new Error("No saved supplier was returned.");
+            $("supplierModal").hidden = true;
+            try { await refreshSuppliers(); } catch (e) { showOrderedMessage("Supplier saved", "Refresh the page to reload suppliers: " + e.message); return; }
+            showOrderedMessage("Supplier saved", "Supplier information was saved successfully.");
+        } catch (e) { setText("supplierFormMessage", e.message + " — Check supplier records before retrying if the result is uncertain."); }
+        finally { savingSupplier = false; $("saveSupplierBtn").disabled = false; }
+    });
+});

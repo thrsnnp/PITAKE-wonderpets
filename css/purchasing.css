@@ -860,3 +860,11 @@
         padding: 20px;
     }
 }
+
+/* Supplier management */
+#suppliersSection[hidden] { display:none !important; }
+#addSupplierBtn { background:#5B2633;color:white;border:0;border-radius:8px;padding:12px 18px;font:600 12px "DM Sans",sans-serif;cursor:pointer;white-space:nowrap; }
+#addSupplierBtn:hover { background:#743747; }
+#closeSupplierModal { border:0;background:transparent;color:#8B746A;font-size:28px;cursor:pointer; }
+#supplierFormMessage { color:#9A4747;font-size:13px; }
+#saveSupplierBtn:disabled { opacity:.6;cursor:wait; }
