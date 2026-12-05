@@ -96,171 +96,601 @@
               <p class="inv-stat-note">Across all events</p>
             </div>
           </article>
+
+          <article class="stat-card inv-stat-card">
+              <div class="stat-orb inv-orb stat-orb-gold"></div>
+
+              <p class="inv-stat-label">Reserved Items</p>
+
+              <div class="inv-stat-row">
+                  <p class="font-display inv-stat-value"
+                    id="reservedItemsCount">0</p>
+
+                  <p class="inv-stat-note">
+                      Allocated to requests
+                  </p>
+              </div>
+          </article>
         </section>
 
-        <!-- Inventory Table Card -->
-        <section class="table-card">
-          <!-- Category Tabs -->
-          <div class="inv-tabs-bar">
-            <div class="inv-tabs-list">
-              <button type="button" class="inv-tab active" data-category-id="">
+
+<!-- Inventory Table Card -->
+<section class="table-card">
+
+    <!-- Category Tabs -->
+    <div class="inv-tabs-bar">
+        <div class="inv-tabs-list">
+
+            <button type="button"
+                    class="inv-tab active"
+                    data-category-id="">
                 All Inventory
-              </button>
+            </button>
 
-              <button type="button" class="inv-tab" data-category-id="1">
+            <button type="button"
+                    class="inv-tab"
+                    data-category-id="1">
                 Consumable Supplies
-              </button>
+            </button>
 
-              <button type="button" class="inv-tab" data-category-id="2">
+            <button type="button"
+                    class="inv-tab"
+                    data-category-id="2">
                 Equipment
-              </button>
+            </button>
 
-              <button type="button" class="inv-tab" data-category-id="3">
+            <button type="button"
+                    class="inv-tab"
+                    data-category-id="3">
                 Rental Costumes
-              </button>
-            </div>
-          </div>
+            </button>
 
-          <!-- Search & Filter Toolbar -->
-          <div class="inv-toolbar">
+            <button type="button"
+                    class="inv-shortage-tab"
+                    id="inventoryShortageTab">
+
+                Shortage Alerts
+
+                <span id="inventoryShortageCount"
+                      class="inv-shortage-count">
+                    —
+                </span>
+
+            </button>
+
+        </div>
+    </div>
+
+    <!-- ========================================
+         SHORTAGE ALERTS PANEL
+    ========================================= -->
+
+    <section id="inventoryShortagePanel"
+             class="inv-shortage-panel"
+             hidden>
+
+        <div class="inv-shortage-heading">
+
+            <div>
+                <h2>Requisition Shortages</h2>
+
+                <p>
+                    Monitor recorded shortages and purchasing
+                    allocations for approved requisitions.
+                </p>
+            </div>
+
+            <button type="button"
+                    id="refreshShortagesBtn"
+                    class="inv-shortage-refresh">
+                Refresh
+            </button>
+
+        </div>
+
+        <!-- Shortage Statistics -->
+        <div class="inv-shortage-stats">
+
+            <div class="inv-shortage-stat">
+                <span>Affected Items</span>
+                <strong id="shortageAffectedItems">—</strong>
+                <small>Visible inventory items</small>
+            </div>
+
+            <div class="inv-shortage-stat">
+                <span>Consistent Records</span>
+                <strong id="shortageConsistentRecords">—</strong>
+                <small>Matching reservation quantities</small>
+            </div>
+
+            <div class="inv-shortage-stat">
+                <span>Fully Allocated</span>
+                <strong id="shortageAllocatedRecords">—</strong>
+                <small>Recorded purchase allocations</small>
+            </div>
+
+            <div class="inv-shortage-stat">
+                <span>Needs Verification</span>
+                <strong id="shortageVerificationRecords">—</strong>
+                <small>Records requiring review</small>
+            </div>
+
+        </div>
+
+        <!-- Shortage Search and Filter -->
+        <div class="inv-shortage-toolbar">
+
             <div class="inv-search-box">
-              <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="11" cy="11" r="7" />
-                <path d="m20 20-4-4" />
-              </svg>
-              <input
-                type="text"
-                id="inventorySearchInput"
-                class="inv-search-input"
-                placeholder="Search item name or ID..."
-                aria-label="Search item name or ID"
-              />
+
+                <svg aria-hidden="true"
+                     width="17"
+                     height="17"
+                     viewBox="0 0 24 24"
+                     fill="none"
+                     stroke="currentColor"
+                     stroke-width="1.7"
+                     stroke-linecap="round"
+                     stroke-linejoin="round">
+
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="m20 20-4-4" />
+
+                </svg>
+
+                <input type="search"
+                       id="shortageSearchInput"
+                       class="inv-search-input"
+                       placeholder="Search item or requisition..."
+                       aria-label="Search shortage records">
+
+            </div>
+
+            <div class="inv-select-wrap">
+
+                <select id="shortageStatusFilter"
+                        class="inv-select"
+                        aria-label="Filter shortage records">
+
+                    <option value="">
+                        All Records
+                    </option>
+
+                    <option value="consistent">
+                        Consistent Records
+                    </option>
+
+                    <option value="verification">
+                        Needs Verification
+                    </option>
+
+                    <option value="Not Allocated">
+                        Not Allocated
+                    </option>
+
+                    <option value="Partially Allocated">
+                        Partially Allocated
+                    </option>
+
+                    <option value="Fully Allocated">
+                        Fully Allocated
+                    </option>
+
+                    <option value="Restricted">
+                        Restricted Allocation
+                    </option>
+
+                    <option value="Unavailable">
+                        Allocation Unavailable
+                    </option>
+
+                    <option value="Allocation Mismatch">
+                        Allocation Mismatch
+                    </option>
+
+                </select>
+
+                <span class="inv-select-icon">
+
+                    <svg aria-hidden="true"
+                         width="14"
+                         height="14"
+                         viewBox="0 0 24 24"
+                         fill="none"
+                         stroke="currentColor"
+                         stroke-width="1.7"
+                         stroke-linecap="round"
+                         stroke-linejoin="round">
+
+                        <path d="m8 10 4 4 4-4" />
+
+                    </svg>
+
+                </span>
+
+            </div>
+
+        </div>
+
+        <!-- Shortage Information -->
+        <div class="inv-shortage-notice">
+
+            Shortages reflect recorded requisition quantities.
+            Purchase allocations do not confirm stock receipt.
+            Some records may be restricted by your account permissions.
+
+        </div>
+
+        <!-- Dynamic Shortage Cards -->
+        <div id="inventoryShortageList"
+             class="inv-shortage-list">
+
+            <p>Loading shortage records...</p>
+
+        </div>
+
+    </section>
+    <!-- End Shortage Alerts Panel -->
+
+
+    <!-- ========================================
+         NORMAL INVENTORY PANEL
+    ========================================= -->
+
+    <div id="inventoryNormalPanel">
+
+        <!-- Search & Filter Toolbar -->
+        <div class="inv-toolbar">
+
+            <div class="inv-search-box">
+
+                <svg aria-hidden="true"
+                     width="17"
+                     height="17"
+                     viewBox="0 0 24 24"
+                     fill="none"
+                     stroke="currentColor"
+                     stroke-width="1.7"
+                     stroke-linecap="round"
+                     stroke-linejoin="round">
+
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="m20 20-4-4" />
+
+                </svg>
+
+                <input type="text"
+                       id="inventorySearchInput"
+                       class="inv-search-input"
+                       placeholder="Search item name or ID..."
+                       aria-label="Search item name or ID" />
+
             </div>
 
             <div class="inv-filters">
-              <div class="inv-select-wrap">
-                <select
-                  class="inv-select"
-                  id="inventoryCategoryFilter"
-                  aria-label="Filter by category">
-                  <option value="">All categories</option>
-                </select>
-                <span class="inv-select-icon">
-                  <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="m8 10 4 4 4-4" />
-                  </svg>
-                </span>
-              </div>
 
-              <div class="inv-select-wrap">
-                <select class="inv-select" id="inventoryStatusFilter" aria-label="Filter by status">
-                  <option value="">All statuses</option>
-                  <option value="In Stock">In Stock</option>
-                  <option value="Low Stock">Low Stock</option>
-                  <option value="Out of Stock">Out of Stock</option>
-                  <option value="Inactive">Inactive</option>
-                </select>
-                <span class="inv-select-icon">
-                  <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="m8 10 4 4 4-4" />
-                  </svg>
-                </span>
-              </div>
+                <!-- Category Filter -->
+                <div class="inv-select-wrap">
+
+                    <select class="inv-select"
+                            id="inventoryCategoryFilter"
+                            aria-label="Filter by category">
+
+                        <option value="">
+                            All categories
+                        </option>
+
+                    </select>
+
+                    <span class="inv-select-icon">
+
+                        <svg aria-hidden="true"
+                             width="14"
+                             height="14"
+                             viewBox="0 0 24 24"
+                             fill="none"
+                             stroke="currentColor"
+                             stroke-width="1.7"
+                             stroke-linecap="round"
+                             stroke-linejoin="round">
+
+                            <path d="m8 10 4 4 4-4" />
+
+                        </svg>
+
+                    </span>
+
+                </div>
+
+                <!-- Stock Status Filter -->
+                <div class="inv-select-wrap">
+
+                    <select class="inv-select"
+                            id="inventoryStatusFilter"
+                            aria-label="Filter by status">
+
+                        <option value="">
+                            All statuses
+                        </option>
+
+                        <option value="In Stock">
+                            In Stock
+                        </option>
+
+                        <option value="Low Stock">
+                            Low Stock
+                        </option>
+
+                        <option value="Out of Stock">
+                            Out of Stock
+                        </option>
+
+                        <option value="Fully Reserved">
+                            Fully Reserved
+                        </option>
+
+                        <option value="Partially Reserved">
+                            Partially Reserved
+                        </option>
+
+                        <option value="Inactive">
+                            Inactive
+                        </option>
+
+                    </select>
+
+                    <span class="inv-select-icon">
+
+                        <svg aria-hidden="true"
+                             width="14"
+                             height="14"
+                             viewBox="0 0 24 24"
+                             fill="none"
+                             stroke="currentColor"
+                             stroke-width="1.7"
+                             stroke-linecap="round"
+                             stroke-linejoin="round">
+
+                            <path d="m8 10 4 4 4-4" />
+
+                        </svg>
+
+                    </span>
+
+                </div>
+
             </div>
-          </div>
 
-          <!-- Inventory Data Table -->
-          <div id="generalInventoryTable">
+        </div>
+
+
+        <!-- ========================================
+             GENERAL INVENTORY TABLE
+        ========================================= -->
+
+        <div id="generalInventoryTable">
+
             <table class="inv-table">
-              <thead>
-                <tr>
-                  <th class="w-id">Item ID</th>
-                  <th class="w-name">Item Name</th>
-                  <th class="w-cat">Category</th>
-                  <th class="w-stock text-center">Total Stock</th>
-                  <th class="w-stock text-center">Reserved</th>
-                  <th class="w-qty text-center">Available</th>
-                  <th class="w-min text-center">Minimum Stock</th>
-                  <th class="w-unit">Unit</th>
-                  <th class="w-status">Status</th>
-                  <th class="w-view"><span class="sr-only">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody id="inventoryTableBody">
-                <tr>
-                  <td colspan="10" class="text-center">
-                    Loading inventory...
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
 
-          <!-- Equipment Details Table -->
-          <div id="equipmentInventoryTable" hidden>
-            <table class="inv-table">
-              <thead>
-                <tr>
-                  <th class="w-id">Item ID</th>
-                  <th class="w-name">Equipment Name</th>
-                  <th class="w-cat">Asset Code</th>
-                  <th class="w-qty">Condition</th>
-                  <th class="w-status">Status</th>
-                  <th class="w-view"><span class="sr-only">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody id="equipmentTableBody"></tbody>
-            </table>
-          </div>
-
-          <!-- Rental Costume Details Table -->
-          <div id="costumeInventoryTable" hidden>
-              <table class="inv-table">
-                  <thead>
+                <thead>
                     <tr>
-                      <th class="w-id">Item ID</th>
-                      <th class="w-name">Costume Name</th>
-                      <th class="w-cat">Size</th>
-                      <th class="w-cat">Color</th>
-                      <th class="w-stock text-center">Total Stock</th>
-                      <th class="w-stock text-center">Reserved</th>
-                      <th class="w-qty text-center">Available</th>
-                      <th class="w-min">Rental Price</th>
-                      <th class="w-status">Status</th>
-                      <th class="w-view"><span class="sr-only">Actions</span></th>
+
+                        <th class="w-id">
+                            Item ID
+                        </th>
+
+                        <th class="w-name">
+                            Item Name
+                        </th>
+
+                        <th class="w-cat">
+                            Category
+                        </th>
+
+                        <th class="w-stock text-center">
+                            Total Stock
+                        </th>
+
+                        <th class="w-stock text-center">
+                            Reserved
+                        </th>
+
+                        <th class="w-qty text-center">
+                            Available
+                        </th>
+
+                        <th class="w-min text-center">
+                            Minimum Stock
+                        </th>
+
+                        <th class="w-unit">
+                            Unit
+                        </th>
+
+                        <th class="w-status">
+                            Status
+                        </th>
+
+                        <th class="w-view">
+                            <span class="sr-only">
+                                Actions
+                            </span>
+                        </th>
+
                     </tr>
-                  </thead>
-                  <tbody id="costumeTableBody"></tbody>
-              </table>
-          </div>
+                </thead>
 
-         
-          <!-- Pagination Footer -->
-          <div class="inv-pagination">
-              <p id="inventoryPaginationInfo">
-                  Showing 0 of 0 inventory items
-              </p>
+                <tbody id="inventoryTableBody">
 
-              <div class="inv-page-buttons" id="inventoryPaginationButtons">
-                  <button type="button" class="inv-page-btn" disabled>
-                      Previous
-                  </button>
+                    <tr>
+                        <td colspan="10"
+                            class="text-center">
 
-                  <button type="button" class="inv-page-btn active">
-                      1
-                  </button>
+                            Loading inventory...
 
-                  <button type="button" class="inv-page-btn" disabled>
-                      Next
-                  </button>
-              </div>
-          </div>
-        </section>
+                        </td>
+                    </tr>
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+
+        <!-- ========================================
+             EQUIPMENT DETAILS TABLE
+        ========================================= -->
+
+        <div id="equipmentInventoryTable" hidden>
+
+            <table class="inv-table">
+
+                <thead>
+                    <tr>
+
+                        <th class="w-id">
+                            Item ID
+                        </th>
+
+                        <th class="w-name">
+                            Equipment Name
+                        </th>
+
+                        <th class="w-cat">
+                            Asset Code
+                        </th>
+
+                        <th class="w-qty">
+                            Condition
+                        </th>
+
+                        <th class="w-status">
+                            Status
+                        </th>
+
+                        <th class="w-view">
+                            <span class="sr-only">
+                                Actions
+                            </span>
+                        </th>
+
+                    </tr>
+                </thead>
+
+                <tbody id="equipmentTableBody"></tbody>
+
+            </table>
+
+        </div>
+
+
+        <!-- ========================================
+             RENTAL COSTUME DETAILS TABLE
+        ========================================= -->
+
+        <div id="costumeInventoryTable" hidden>
+
+            <table class="inv-table">
+
+                <thead>
+                    <tr>
+
+                        <th class="w-id">
+                            Item ID
+                        </th>
+
+                        <th class="w-name">
+                            Costume Name
+                        </th>
+
+                        <th class="w-cat">
+                            Size
+                        </th>
+
+                        <th class="w-cat">
+                            Color
+                        </th>
+
+                        <th class="w-stock text-center">
+                            Total Stock
+                        </th>
+
+                        <th class="w-stock text-center">
+                            Reserved
+                        </th>
+
+                        <th class="w-qty text-center">
+                            Available
+                        </th>
+
+                        <th class="w-min">
+                            Rental Price
+                        </th>
+
+                        <th class="w-status">
+                            Status
+                        </th>
+
+                        <th class="w-view">
+                            <span class="sr-only">
+                                Actions
+                            </span>
+                        </th>
+
+                    </tr>
+                </thead>
+
+                <tbody id="costumeTableBody"></tbody>
+
+            </table>
+
+        </div>
+
+
+        <!-- ========================================
+             PAGINATION FOOTER
+        ========================================= -->
+
+        <div class="inv-pagination">
+
+            <p id="inventoryPaginationInfo">
+                Showing 0 of 0 inventory items
+            </p>
+
+            <div class="inv-page-buttons"
+                 id="inventoryPaginationButtons">
+
+                <button type="button"
+                        class="inv-page-btn"
+                        disabled>
+                    Previous
+                </button>
+
+                <button type="button"
+                        class="inv-page-btn active">
+                    1
+                </button>
+
+                <button type="button"
+                        class="inv-page-btn"
+                        disabled>
+                    Next
+                </button>
+
+            </div>
+
+        </div>
+
+    </div>
+    <!-- End Normal Inventory Panel -->
+
+</section>
+<!-- End Inventory Table Card -->
       </main>
     </div>
   </div>
 
-  
+
 <!-- ==========================================
      MODAL 1: ADD INVENTORY ITEM
 =========================================== -->
@@ -684,6 +1114,84 @@
                 <p class="inv-meta-val" id="drawerRentalPrice">-</p>
             </div>
         </div>
+
+        <!-- ACTIVE STOCK RESERVATIONS -->
+<section class="inv-reservation-section">
+
+    <div class="inv-reservation-header">
+
+        <span class="inv-reservation-icon">
+            <svg width="18" height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round">
+
+                <rect x="5" y="4"
+                    width="14" height="17" rx="2"/>
+
+                <path d="M9 4V2h6v2M9 10h6M9 14h6M9 18h3"/>
+
+            </svg>
+        </span>
+
+        <div>
+            <p class="inv-reservation-title">
+                Active Reservations
+            </p>
+
+            <p class="inv-reservation-subtitle">
+                Stock allocated to requisitions
+            </p>
+        </div>
+
+        <span class="inv-reservation-count"
+            id="drawerReservationCount">
+            0
+        </span>
+
+    </div>
+
+    <!-- Reservation utilization -->
+
+    <div class="inv-reservation-summary">
+
+        <div class="inv-reservation-summary-top">
+
+            <span>Stock utilization</span>
+
+            <strong id="drawerReservationPercentage">
+                0%
+            </strong>
+
+        </div>
+
+        <div class="inv-reservation-track">
+            <div class="inv-reservation-progress"
+                id="drawerReservationProgress">
+            </div>
+        </div>
+
+        <p id="drawerReservationSummary">
+            No reserved stock.
+        </p>
+
+    </div>
+
+    <!-- Reservation records -->
+
+    <div id="drawerReservationList"
+        class="inv-reservation-list">
+
+        <p class="inv-reservation-empty">
+            Loading reservations...
+        </p>
+
+    </div>
+
+</section>
 
         <div class="inv-history-section">
           <div class="inv-history-head">
