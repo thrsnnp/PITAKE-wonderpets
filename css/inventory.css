@@ -1096,3 +1096,140 @@
 .inventory-read-only .inv-drawer-footer {
     display: none !important;
 }
+
+/* ========================================
+   INVENTORY RESERVATION INDICATORS
+======================================== */
+
+#generalInventoryTable,
+#costumeInventoryTable {
+    overflow-x: auto;
+}
+
+#generalInventoryTable .inv-table,
+#costumeInventoryTable .inv-table {
+    min-width: 1180px;
+}
+
+/* General inventory column widths */
+
+#generalInventoryTable .w-id {
+    width: 8%;
+}
+
+#generalInventoryTable .w-name {
+    width: 16%;
+}
+
+#generalInventoryTable .w-cat {
+    width: 12%;
+}
+
+#generalInventoryTable .w-stock {
+    width: 7%;
+}
+
+#generalInventoryTable .w-qty {
+    width: 8%;
+}
+
+#generalInventoryTable .w-min {
+    width: 8%;
+}
+
+#generalInventoryTable .w-unit {
+    width: 6%;
+}
+
+#generalInventoryTable .w-status {
+    width: 12%;
+}
+
+#generalInventoryTable .w-view {
+    width: 16%;
+}
+
+/* Rental costume column widths */
+
+#costumeInventoryTable .w-id {
+    width: 8%;
+}
+
+#costumeInventoryTable .w-name {
+    width: 16%;
+}
+
+#costumeInventoryTable .w-cat {
+    width: 8%;
+}
+
+#costumeInventoryTable .w-stock {
+    width: 7%;
+}
+
+#costumeInventoryTable .w-qty {
+    width: 8%;
+}
+
+#costumeInventoryTable .w-min {
+    width: 10%;
+}
+
+#costumeInventoryTable .w-status {
+    width: 12%;
+}
+
+#costumeInventoryTable .w-view {
+    width: 16%;
+}
+
+/* Reserved quantity */
+
+.inv-reserved-qty {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 30px;
+    padding: 5px 9px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.inv-reserved-qty.has-reservation {
+    background: #f8e9c9;
+    color: #9a691c;
+    border: 1px solid #ecd7ac;
+}
+
+.inv-reserved-qty.no-reservation {
+    color: #a18d85;
+}
+
+/* Stock and reservation status */
+
+.inv-status-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+}
+
+.inv-reservation-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 9px;
+    font-weight: 600;
+    color: #9a691c;
+    white-space: nowrap;
+}
+
+.inv-reservation-label::before {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #c89b4e;
+    flex-shrink: 0;
+}

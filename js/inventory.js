@@ -1275,9 +1275,19 @@ function renderEquipmentTable(data) {
                 </td>
 
                 <td>
-                    <span class="inventory-status ${statusClass}">
-                        ${escapeHTML(statusText)}
-                    </span>
+                    <div class="inv-status-stack">
+                        <span class="inventory-status ${statusClass}">
+                            ${status}
+                        </span>
+
+                        ${item.reserved_stock > 0 ? `
+                            <span class="inv-reservation-label">
+                                ${available <= 0
+                                    ? "Fully Reserved"
+                                    : "Partially Reserved"}
+                            </span>
+                        ` : ""}
+                    </div>
                 </td>
 
                 <td class="cell-view">
@@ -1501,6 +1511,16 @@ function renderCostumeTable(data) {
                     ${escapeHTML(costume.color || "-")}
                 </td>
 
+                <td class="cell-qty text-center qty-normal">
+                    ${Number(item.current_stock)}
+                </td>
+
+                <td class="text-center">
+                    <span class="inv-reserved-qty ${item.reserved_stock > 0 ? "has-reservation" : "no-reservation"}">
+                        ${Number(item.reserved_stock)}
+                    </span>
+                </td>
+
                 <td class="cell-qty text-center ${isLowOrOut ? "qty-alert" : "qty-normal"}">
                     ${available}
                 </td>
@@ -1510,9 +1530,19 @@ function renderCostumeTable(data) {
                 </td>
 
                 <td>
-                    <span class="inventory-status ${statusClass}">
-                        ${status}
-                    </span>
+                    <div class="inv-status-stack">
+                        <span class="inventory-status ${statusClass}">
+                            ${status}
+                        </span>
+
+                        ${item.reserved_stock > 0 ? `
+                            <span class="inv-reservation-label">
+                                ${available <= 0
+                                    ? "Fully Reserved"
+                                    : "Partially Reserved"}
+                            </span>
+                        ` : ""}
+                    </div>
                 </td>
 
                 <td class="cell-view">
@@ -1815,6 +1845,16 @@ function renderInventoryTable(data) {
                     ${escapeHTML(category)}
                 </td>
 
+                <td class="cell-qty text-center qty-normal">
+                    ${Number(item.current_stock)}
+                </td>
+
+                <td class="text-center">
+                    <span class="inv-reserved-qty ${item.reserved_stock > 0 ? "has-reservation" : "no-reservation"}">
+                        ${Number(item.reserved_stock)}
+                    </span>
+                </td>
+
                 <td class="cell-qty text-center ${isLowOrOut ? "qty-alert" : "qty-normal"}">
                     ${available}
                 </td>
@@ -1828,9 +1868,19 @@ function renderInventoryTable(data) {
                 </td>
 
                 <td>
-                    <span class="inventory-status ${statusClass}">
-                        ${status}
-                    </span>
+                    <div class="inv-status-stack">
+                        <span class="inventory-status ${statusClass}">
+                            ${status}
+                        </span>
+
+                        ${item.reserved_stock > 0 ? `
+                            <span class="inv-reservation-label">
+                                ${available <= 0
+                                    ? "Fully Reserved"
+                                    : "Partially Reserved"}
+                            </span>
+                        ` : ""}
+                    </div>
                 </td>
 
                 <td class="cell-view">
