@@ -172,12 +172,6 @@
                             Prepare, release, and track inventory assigned to photobooth events.
                         </p>
                     </div>
-
-                    <button type="button"
-                            class="delivery-primary-btn"
-                            id="createDeliveryBtn" hidden>
-                        + Create Delivery Request
-                    </button>
                 </section>
 <!-- DELIVERY MODULE NAVIGATION -->
 <div class="delivery-tabs" role="tablist"
@@ -487,9 +481,9 @@
   <form id="supplierReturnForm"><div class="goods-receipt-body">
    <label for="returnRejectedItem">Rejected inspection item</label><select id="returnRejectedItem" required></select>
    <p id="returnAvailableInfo" class="goods-receipt-note"></p>
-   <label for="returnQuantity">Quantity to return</label><input id="returnQuantity" type="number" min="1" step="1" required>
-   <label for="returnReason">Return reason</label><select id="returnReason" required><option value="Damaged">Damaged</option><option value="Defective">Defective</option><option value="Wrong Item">Wrong Item</option><option value="Other">Other</option></select>
-   <label for="returnRemarks">Remarks (optional)</label><textarea id="returnRemarks" rows="3" placeholder="Enter additional return details…"></textarea>
+   <div class="sr-field"><label for="returnQuantity">Quantity to return</label><input id="returnQuantity" type="number" min="1" step="1" required></div>
+   <div class="sr-field"><label for="returnReason">Return reason</label><select id="returnReason" required><option value="Damaged">Damaged</option><option value="Defective">Defective</option><option value="Wrong Item">Wrong Item</option><option value="Other">Other</option></select></div>
+   <label for="returnRemarks">Remarks (optional)</label><textarea id="returnRemarks" rows="2" placeholder="Enter additional return details…"></textarea>
    <p id="returnFormMessage" role="status" aria-live="polite"></p>
   </div><div class="goods-receipt-footer"><button type="button" id="cancelSupplierReturn">Cancel</button><button type="submit" id="submitSupplierReturn" disabled>Create Return</button></div></form>
  </div>
@@ -506,17 +500,17 @@
                         </p>
                         <h2 class="font-display" id="totalDeliveries">0</h2>
                         <p class="delivery-stat-note">
-                            All delivery records
+                            Visible deliveries and ready requisitions
                         </p>
                     </article>
 
                     <article class="delivery-stat-card">
                         <p class="delivery-stat-label">
-                            Pending Preparation
+                            Ready for Preparation
                         </p>
                         <h2 class="font-display" id="pendingDeliveries">0</h2>
                         <p class="delivery-stat-note">
-                            Awaiting item preparation
+                            Fully reserved requisitions awaiting preparation
                         </p>
                     </article>
 
@@ -550,18 +544,20 @@
                         <input
                             type="search"
                             id="deliverySearch"
-                            placeholder="Search delivery, event, or venue..."
+                            placeholder="Search requisition, delivery, event, or venue..."
                             aria-label="Search deliveries"
                         >
 
                         <select id="deliveryStatusFilter"
                                 aria-label="Filter by delivery status">
                             <option value="">All statuses</option>
+                            <option value="Ready for Preparation">Ready for Preparation</option>
                             <option value="Pending Preparation">Pending Preparation</option>
                             <option value="Ready for Release">Ready for Release</option>
                             <option value="Released">Released</option>
                             <option value="Partially Returned">Partially Returned</option>
                             <option value="Returned">Returned</option>
+                            <option value="Completed">Completed</option>
                             <option value="Cancelled">Cancelled</option>
                         </select>
 
@@ -581,8 +577,8 @@
                         <table class="delivery-table">
                             <thead>
                                 <tr>
-                                    <th>Delivery ID</th>
-                                    <th>Event Name</th>
+                                    <th>Delivery / Requisition</th>
+                                    <th>Event / Purpose</th>
                                     <th>Event Date</th>
                                     <th>Requested By</th>
                                     <th>Items</th>
@@ -634,16 +630,16 @@
         <div class="delivery-modal-header">
             <div>
                 <h2 class="font-display" id="createDeliveryTitle">
-                    Create Delivery Request
+                    Prepare Items
                 </h2>
                 <p>
-                    Request inventory for an upcoming event.
+                    Confirm event information for the approved requisition.
                 </p>
             </div>
 
             <button type="button"
                     id="closeCreateDelivery"
-                    aria-label="Close create delivery form">
+                    aria-label="Close preparation form">
                 &times;
             </button>
         </div>
@@ -690,17 +686,9 @@
                 </div>
 
                 <div class="delivery-items-form">
-                    <h3>Requested Inventory Items</h3>
-
-                    <div id="deliveryItemRows">
-                        <!-- JavaScript will add item rows here -->
-                    </div>
-
-                    <button type="button"
-                            id="addDeliveryItemBtn"
-                            class="delivery-secondary-btn">
-                        + Add Item
-                    </button>
+                    <h3>Approved Requisition</h3>
+                    <p id="deliveryRequisitionNote" class="event-stock-warning" role="status"></p>
+                    <div id="deliveryItemRows"></div>
                 </div>
 
             </div>
@@ -714,7 +702,7 @@
 
                 <button type="submit"
                         class="delivery-primary-btn">
-                    Create Delivery Request
+                    Prepare Items
                 </button>
             </div>
 
@@ -848,7 +836,7 @@
                 <h2 class="font-display" id="deliveryReturnTitle">
                     Return Inspection
                 </h2>
-                <p>Record returned assets, condition, and missing items.</p>
+                <p>Record returned assets and their inspected condition. Unreturned quantities remain outstanding.</p>
             </div>
             <button type="button" id="closeReturnModal">&times;</button>
         </div>

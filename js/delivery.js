@@ -1,14 +1,16 @@
 
 import { supabase } from "./supabaseClient.js";
 
-let canCreateEventDelivery = false;
+
 let canManageSupplierReturns = false;
 document.addEventListener("DOMContentLoaded", () => {
   const $ = id => document.getElementById(id);
   const today = () => { const d = new Date(); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
-  let deliveries = [], itemCatalog = [];
+  let deliveries = [], eligibleRequisitions = [];
+  let preparationTarget = null;
   let selectedId = null;
   let currentUser = null;
+  let eventBusy = false, usageRetry = null, returnRetry = null;
 
   const selected = () =>
     deliveries.find((delivery) => delivery.id === selectedId);
@@ -38,6 +40,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function close(id) {
+    if(eventBusy) return;
     $(id).hidden = true;
   }
 
@@ -59,7 +62,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const filtered = deliveries.filter((delivery) => {
       const searchable =
-        `${delivery.id} ${delivery.event} ${delivery.venue}`.toLowerCase();
+        `${delivery.id} ${delivery.requisition} ${delivery.event} ${delivery.venue} ${delivery.requester} ${delivery.items.map(i=>i.name).join(" ")}`.toLowerCase();
 
       return (
         searchable.includes(search) &&
@@ -105,12 +108,12 @@ document.addEventListener("DOMContentLoaded", () => {
       const actionCell = document.createElement("td");
       const viewButton = make(
         "button",
-        "View",
+        delivery.queue && delivery.canPrepare ? "Prepare Items" : "View",
         "delivery-view-btn"
       );
       viewButton.type = "button";
       viewButton.addEventListener("click", () => {
-        showDetails(delivery.id);
+        if(delivery.queue && delivery.canPrepare) openPreparation(delivery); else showDetails(delivery.id);
       });
       actionCell.appendChild(viewButton);
       row.appendChild(actionCell);
@@ -130,7 +133,7 @@ document.addEventListener("DOMContentLoaded", () => {
     $("totalDeliveries").textContent = deliveries.length;
 
     $("pendingDeliveries").textContent = deliveries.filter(
-      (delivery) => delivery.status === "Pending Preparation"
+      (delivery) => delivery.status === "Ready for Preparation"
     ).length;
 
     $("releasedItems").textContent = deliveries.reduce(
@@ -210,7 +213,7 @@ document.addEventListener("DOMContentLoaded", () => {
       "delivery-checklist-header"
     );
 
-    ["Item", "Req.", "Prep.", "Used", "Return"].forEach(
+    ["Item", "Req.", "Prep.", "Rel.", "Used", "Return"].forEach(
       (label) => header.appendChild(make("span", label))
     );
 
@@ -232,6 +235,7 @@ document.addEventListener("DOMContentLoaded", () => {
       row.appendChild(description);
       row.appendChild(make("span", String(item.requested)));
       row.appendChild(make("span", String(item.prepared)));
+      row.appendChild(make("span", String(item.released)));
 
       row.appendChild(
         make(
@@ -252,14 +256,77 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function renderActions(delivery) {
-    const footer = $("deliveryActionFooter");
-    footer.replaceChildren(make("p", "Inventory workflow actions are currently unavailable. This record is view only.", "delivery-workflow-note"));
+    const footer = $("deliveryActionFooter"); footer.replaceChildren();
+    const action = (label, fn) => { const b=make("button",label,"delivery-primary-btn"); b.type="button"; b.disabled=eventBusy; b.onclick=fn; footer.append(b); };
+    if(delivery.queue) { if(delivery.canPrepare && delivery.items.length) action("Prepare Items",()=>openPreparation(delivery)); else footer.append(make("p","View only — preparation requires authorization and visible item details.","delivery-workflow-note")); return; }
+    if(!delivery.reqId || !delivery.canPrepare) {footer.append(make("p","View only — no authorized workflow actions.","delivery-workflow-note"));return;}
+    if(delivery.status==="Pending Preparation") action("Prepare Items",()=>advanceEvent(delivery,"prepare_event_delivery","Prepare all approved items? All shortages must be resolved."));
+    else if(delivery.status==="Ready for Release") action("Release Items",()=>advanceEvent(delivery,"release_event_delivery","Release all prepared items? This deducts physical and reserved inventory."));
+    else if(canManageSupplierReturns && ["Released","Partially Returned"].includes(delivery.status)) {
+      if(delivery.items.some(i=>i.type==="Consumable" && outstanding(i)>0)) action("Record Usage",()=>openUsage(delivery));
+      if(delivery.items.some(i=>outstanding(i)>0)) action("Inspect Returns",()=>openReturns(delivery));
+    }
+    if(!footer.children.length) footer.append(make("p","No further inventory actions available.","delivery-workflow-note"));
   }
-  async function loadInventory() {
-    itemCatalog = await fetchReportPages("items", "item_id,item_name,current_stock,reserved_stock,unit,category_id", q => q.eq("is_active",true).order("item_id"));
+  const outstanding = i => Number(i.released)-Number(i.used)-Number(i.returned);
+  async function reloadEvent(d) {try {await loadDeliveries(); if(!$('deliveryDetailsModal').hidden) showDetails(d.id);} catch(e){showLoadError(e); await deliveryMessage("Saved, but refresh failed. Reload the page: "+e.message);}}
+  async function eventMutation(d, rpc, args, prompt, modal, retry) {
+    if(eventBusy || !d.reqId || (["prepare_event_delivery","release_event_delivery"].includes(rpc) ? !d.canPrepare : !canManageSupplierReturns)) return;
+    eventBusy=true; renderActions(d);
+    const form=modal?$(modal).querySelector('form'):null;
+    const controls=form?[...form.elements].filter(e=>!e.disabled):[]; controls.forEach(e=>e.disabled=true);
+    try {
+      if(!await deliveryConfirm(prompt)) return;
+      const {data,error}=await supabase.rpc(rpc,args); if(error) throw error;
+      if(!data?.success) throw new Error("Server did not confirm success.");
+      if(retry==='usage') usageRetry=null; if(retry==='return') returnRetry=null;
+      if(modal) $(modal).hidden=true;
+      await reloadEvent(d); await deliveryMessage(data.message||"Delivery updated.");
+    } catch(e){await deliveryMessage("Unable to confirm update: "+e.message+". Refresh to verify before changing the request; retry identical details if needed.");}
+    finally {eventBusy=false;controls.forEach(e=>e.disabled=false);if(selected()) renderActions(selected());}
+  }
+  function advanceEvent(d,rpc,prompt){return eventMutation(d,rpc,{p_delivery_id:d.dbId},prompt);}
+  function openUsage(d){
+    const root=$("deliveryUsageItems");root.replaceChildren();
+    const group=make("div","","delivery-form-group"), select=make("select");select.id="eventUsageItem";select.required=true;
+    for(const i of d.items.filter(i=>i.type==="Consumable"&&outstanding(i)>0)) select.add(new Option(`${i.name} — outstanding ${outstanding(i)}`,String(i.dbId)));
+    const qty=make("input");qty.id="eventUsageQty";qty.type="number";qty.min=1;qty.step=1;qty.required=true;
+    const remarks=make("textarea");remarks.id="eventUsageRemarks";remarks.placeholder="Optional remarks";
+    const sync=()=>{qty.max=outstanding(d.items.find(i=>String(i.dbId)===select.value));qty.value="";};select.onchange=sync;sync();
+    group.append(make("label","Consumable"),select,make("label","Quantity used"),qty,make("label","Remarks"),remarks);root.append(group);open("deliveryUsageModal");
+  }
+  $("deliveryUsageForm").onsubmit=e=>{e.preventDefault();const d=selected();if(!d||eventBusy)return;const args={p_delivery_item_id:Number($("eventUsageItem").value),p_quantity:Number($("eventUsageQty").value),p_remarks:$("eventUsageRemarks").value.trim()||null};const key=JSON.stringify(args);if(usageRetry?.key!==key)usageRetry={key,id:crypto.randomUUID()};eventMutation(d,"record_delivery_item_usage",{...args,p_request_id:usageRetry.id},"Record this consumable usage?", "deliveryUsageModal","usage");};
+  async function openReturns(d){
+    if(eventBusy)return;eventBusy=true;renderActions(d);
+    try {
+      const root=$("deliveryReturnItems");root.replaceChildren();$("deliveryReturnRemarks").value="";
+      const personnel=make("select");personnel.id="eventReturnedBy";personnel.required=true;personnel.add(new Option("Select returning personnel",""));
+      const users=await fetchReportPages("users","id,first_name,last_name",q=>q.eq("is_active",true).order("id"));for(const u of users)personnel.add(new Option(`${u.first_name} ${u.last_name}`,u.id));
+      const group=make("div","","delivery-form-group");group.append(make("label","Returned by"),personnel);root.append(group);
+      const conditions=["Good","Damaged","Defective","Needs Maintenance"];
+      for(const i of d.items.filter(i=>outstanding(i)>0)){
+        const card=make("div","","event-requisition-card");card.append(make("strong",`${i.name} — outstanding ${outstanding(i)}`));
+        if(i.type==="Equipment"){
+          const assets=await fetchReportPages("delivery_item_assets","asset_id,item_assets(asset_code)",q=>q.eq("delivery_item_id",i.dbId).eq("asset_status","Released").order("asset_id"));
+          for(const a of assets){const row=make("div","","delivery-form-group");const sel=make("select");sel.dataset.item=i.dbId;sel.dataset.asset=a.asset_id;sel.add(new Option("Not returned",""));for(const condition of conditions)sel.add(new Option(condition,condition));row.append(make("label",a.item_assets?.asset_code||`Asset #${a.asset_id}`),sel);card.append(row);}
+        }else for(const condition of conditions){const row=make("div","","delivery-form-group");const qty=make("input");qty.type="number";qty.min=0;qty.max=outstanding(i);qty.step=1;qty.value=0;qty.dataset.item=i.dbId;qty.dataset.condition=condition;row.append(make("label",condition),qty);card.append(row);}
+        root.append(card);
+      }open("deliveryReturnModal");
+    }catch(e){await deliveryMessage("Unable to load return details: "+e.message);}finally{eventBusy=false;renderActions(d);}
+  }
+  $("deliveryReturnForm").onsubmit=e=>{e.preventDefault();const d=selected();if(!d||eventBusy)return;const lines=[];for(const el of $("deliveryReturnItems").querySelectorAll("[data-item]")){if(el.dataset.asset){if(el.value)lines.push({delivery_item_id:Number(el.dataset.item),quantity:1,condition:el.value,asset_ids:[Number(el.dataset.asset)]});}else if(Number(el.value)>0)lines.push({delivery_item_id:Number(el.dataset.item),quantity:Number(el.value),condition:el.dataset.condition});}if(!lines.length){deliveryMessage("Select at least one returned item.");return;}for(const i of d.items){if(lines.filter(l=>l.delivery_item_id===Number(i.dbId)).reduce((s,l)=>s+l.quantity,0)>outstanding(i)){deliveryMessage("Return exceeds outstanding quantity for "+i.name);return;}}const args={p_delivery_id:d.dbId,p_returned_by:$("eventReturnedBy").value,p_items:lines,p_remarks:$("deliveryReturnRemarks").value.trim()||null};const key=JSON.stringify(args);if(returnRetry?.key!==key)returnRetry={key,id:crypto.randomUUID()};eventMutation(d,"record_event_delivery_return",{...args,p_request_id:returnRetry.id},"Confirm these inspected returns?", "deliveryReturnModal","return");};
+  function openPreparation(d) {
+    if(eventBusy || !d.queue || !d.canPrepare || !d.items.length) return;
+    preparationTarget=d;
+    $("createDeliveryForm").reset();
+    $("deliveryRequisitionNote").textContent=`${d.requisition} · ${d.requester} · ${d.department} — Fully reserved. Stock is deducted only upon release.`;
+    const root=$("deliveryItemRows"); root.replaceChildren();
+    for(const i of d.items){const card=make("div","","event-requisition-card");card.append(make("strong",i.name),make("p",`Approved: ${i.requested} · Reserved: ${i.requested}`));root.append(card);}
+    $("deliveryDetailsModal").hidden=true;
+    open("createDeliveryModal");
   }
   async function loadDeliveries() {
-    const rows = await fetchReportPages("event_deliveries", "delivery_id,delivery_number,delivery_status,requested_by,prepared_by,requisition_id,release_date,events(event_name,event_date,venue),delivery_items(quantity_requested,quantity_prepared,quantity_released,quantity_used,quantity_returned,condition_before,condition_after,items(item_name,category_id))", q => q.order("delivery_id", {ascending:false}));
+    const rows = await fetchReportPages("event_deliveries", "delivery_id,delivery_number,delivery_status,requested_by,prepared_by,requisition_id,release_date,events(event_name,event_date,venue),delivery_items(delivery_item_id,quantity_requested,quantity_prepared,quantity_released,quantity_used,quantity_returned,condition_before,condition_after,items(item_name,category_id))", q => q.order("delivery_id", {ascending:false}));
     const ids = [...new Set(rows.flatMap(r => [r.requested_by,r.prepared_by]).filter(Boolean))];
     const names = new Map();
     for(let i=0;i<ids.length;i+=100) {
@@ -267,65 +334,36 @@ document.addEventListener("DOMContentLoaded", () => {
       if(!error) for(const u of data||[]) names.set(u.id,[u.first_name,u.last_name].filter(Boolean).join(" "));
     }
     const person = id => id ? names.get(id)||"User (name unavailable)" : "—";
-    deliveries = rows.map(r => ({id:r.delivery_number,event:r.events?.event_name||"—",isoDate:r.events?.event_date||"",venue:r.events?.venue||"—",requester:person(r.requested_by),personnel:person(r.prepared_by),requisition:r.requisition_id ? `#${r.requisition_id}` : "—",releaseDate:r.release_date?.slice(0,10)||"",status:({Pending:"Pending Preparation",Prepared:"Ready for Release"})[r.delivery_status]||r.delivery_status,items:(r.delivery_items||[]).map(i=>({name:i.items?.item_name||"Unknown item",type:({1:"Consumable",2:"Equipment",3:"Rental Costume"})[i.items?.category_id]||"Item",requested:i.quantity_requested,prepared:i.quantity_prepared,released:i.quantity_released,used:i.quantity_used,returned:i.quantity_returned,condition:i.condition_after||i.condition_before||"—"}))}));
+    deliveries = rows.map(r => ({dbId:r.delivery_id,reqId:r.requisition_id,id:r.delivery_number,event:r.events?.event_name||"—",isoDate:r.events?.event_date||"",venue:r.events?.venue||"—",requester:person(r.requested_by),personnel:person(r.prepared_by),requisition:r.requisition_id ? `#${r.requisition_id}` : "—",releaseDate:r.release_date?.slice(0,10)||"",status:({Pending:"Pending Preparation",Prepared:"Ready for Release"})[r.delivery_status]||r.delivery_status,items:(r.delivery_items||[]).map(i=>({dbId:i.delivery_item_id,name:i.items?.item_name||"Unknown item",type:({1:"Consumable",2:"Equipment",3:"Rental Costume"})[i.items?.category_id]||"Item",requested:i.quantity_requested,prepared:i.quantity_prepared,released:i.quantity_released,used:i.quantity_used,returned:i.quantity_returned,condition:i.condition_after||i.condition_before||"—"}))}));
+    const {data:queue,error:queueError}=await supabase.rpc("get_ready_event_requisitions");
+    if(queueError) throw queueError;
+    const ready=[];
+    for(const r of queue||[]){
+      const {data:lines,error}=await supabase.from("requisition_items").select("approved_quantity,items(item_name,category_id)").eq("requisition_id",r.requisition_id);
+      const items=(lines||[]).map(i=>({name:i.items?.item_name||"Unknown item",type:({1:"Consumable",2:"Equipment",3:"Rental Costume"})[i.items?.category_id]||"Item",requested:i.approved_quantity,prepared:0,released:0,used:0,returned:0,condition:"Reserved"}));
+      const complete=!error && items.length===Number(r.total_items) && items.reduce((s,i)=>s+Number(i.requested),0)===Number(r.total_quantity);
+      ready.push({queue:true,reqId:r.requisition_id,id:r.requisition_number,requisition:r.requisition_number,event:r.purpose||"Approved requisition",isoDate:"",venue:"Event details not yet recorded",requester:r.requester_name,department:r.department,personnel:"—",releaseDate:"",status:"Ready for Preparation",canPrepare:r.can_prepare&&complete,items:complete?items:[]});
+    }
+    for(const d of deliveries){if(!d.reqId)continue;const {data,error}=await supabase.rpc("can_manage_event_delivery",{p_requisition_id:d.reqId});d.canPrepare=!error&&data===true;}
+    deliveries=[...ready,...deliveries];
     refresh();
   }
   function showLoadError(error) {
     const row = make("tr"); const cell = make("td", "Unable to load deliveries: " + error.message, "delivery-empty"); cell.colSpan=8; row.append(cell); $("deliveryTableBody").replaceChildren(row);
   }
-  function addItemRow() {
-    const row = make("div","","delivery-item-row event-request-row");
-    const picker = make("div","","event-item-picker");
-    const search = make("input"); search.type="search"; search.placeholder="Search inventory items"; search.required=true; search.autocomplete="off"; search.setAttribute("aria-label","Search inventory items");
-    const selected = make("input"); selected.type="hidden"; selected.className="event-selected-item";
-    const results = make("div","","event-search-results"); results.hidden=true;
-    const qty = make("input"); qty.type="number"; qty.min="1"; qty.step="1"; qty.value="1"; qty.required=true; qty.setAttribute("aria-label","Requested quantity");
-    const warning = make("p","","event-stock-warning"); warning.setAttribute("aria-live","polite");
-    const remove = make("button","×","delivery-remove-item"); remove.type="button"; remove.setAttribute("aria-label","Remove item");
-    const available = item => Math.max(0,item.current_stock-item.reserved_stock);
-    function update() {
-      const item = itemCatalog.find(i=>String(i.item_id)===selected.value);
-      const shortage = item ? Math.max(0,Number(qty.value)-available(item)):0;
-      search.setCustomValidity(item ? "" : "Select an inventory item from the search results.");
-      warning.textContent = item ? `Available: ${available(item)} ${item.unit||""}${shortage ? ` · Warning: Shortage of ${shortage}` : " · Sufficient stock"}` : "Select an inventory item.";
-      warning.classList.toggle("has-shortage",!!item&&shortage>0);
-    }
-    function filter() {
-      const term=search.value.toLowerCase().trim();
-      const matches=itemCatalog.filter(i=>i.item_name.toLowerCase().includes(term));
-      results.replaceChildren();
-      for(const item of matches) {
-        const option=make("button","","event-search-option"); option.type="button";
-        option.append(make("strong",item.item_name),make("small",`${available(item)} ${item.unit||""} available`));
-        option.addEventListener("click",()=>{selected.value=String(item.item_id); search.value=item.item_name; results.hidden=true; update(); qty.focus();});
-        results.append(option);
-      }
-      if(!matches.length) results.append(make("p","No matching inventory items found.","event-search-empty"));
-      results.hidden=false;
-    }
-    search.addEventListener("input",()=>{selected.value=""; update(); filter();});
-    search.addEventListener("focus",()=>{if(!selected.value)filter();});
-    picker.addEventListener("focusout",e=>{if(!picker.contains(e.relatedTarget))results.hidden=true;});
-    picker.addEventListener("keydown",e=>{if(e.key==="Escape"){results.hidden=true;search.focus();results.hidden=true;} if(e.key==="ArrowDown"&&e.target===search&&!results.hidden){const first=results.querySelector("button");if(first){e.preventDefault();first.focus();}}});
-    qty.addEventListener("input",update);
-    remove.addEventListener("click",()=>{row.remove(); if(!$("deliveryItemRows").children.length)addItemRow();});
-    picker.append(search,selected,results); row.append(picker,qty,remove,warning); $("deliveryItemRows").append(row); update();
-  }
   async function createDelivery(event) {
-    event.preventDefault(); if(!canCreateEventDelivery)return;
-    const form=event.currentTarget, submit=form.querySelector('[type="submit"]'); if(submit.disabled)return;
-    const items=[...$("deliveryItemRows").children].map(row=>({item_id:Number(row.querySelector(".event-selected-item").value),quantity_requested:Number(row.querySelector('input[type="number"]').value)}));
-    if(!items.length||items.some(i=>!i.item_id||!Number.isSafeInteger(i.quantity_requested)||i.quantity_requested<1)){deliveryMessage("Select valid items and quantities.");return;}
-    if(new Set(items.map(i=>i.item_id)).size!==items.length){deliveryMessage("Select each inventory item only once.");return;}
-    submit.disabled=true;
+    event.preventDefault(); const d=preparationTarget; if(!d?.canPrepare||eventBusy)return;
+    const submit=event.currentTarget.querySelector('[type="submit"]');
+    eventBusy=true; submit.disabled=true;
     try {
-      const {data,error}=await supabase.rpc("create_event_delivery_request",{p_event_name:$("deliveryEventName").value.trim(),p_event_date:$("deliveryEventDate").value,p_venue:$("deliveryVenue").value.trim(),p_client_name:$("deliveryClientName").value.trim(),p_items:items,p_remarks:$("deliveryRemarks").value.trim()||null});
+      const {data,error}=await supabase.rpc("prepare_delivery_from_requisition",{p_requisition_id:d.reqId,p_event_name:$("deliveryEventName").value.trim(),p_event_date:$("deliveryEventDate").value,p_venue:$("deliveryVenue").value.trim(),p_client_name:$("deliveryClientName").value.trim(),p_remarks:$("deliveryRemarks").value.trim()||null});
       if(error)throw error;
-      close("createDeliveryModal");
-      deliveryMessage(`Request ${data.delivery_number} saved.`+(data.has_shortage?"\nShortages:\n"+data.shortages.map(i=>`${i.item_name}: ${i.shortage}`).join("\n"):""));
-      try {await loadDeliveries();} catch(error){showLoadError(error);}
-    } catch(error){deliveryMessage("Unable to confirm request creation: "+error.message+". Check the delivery list before retrying.");}
-    finally {submit.disabled=false;}
+      if(!data?.success)throw new Error("Server did not confirm preparation.");
+      $("createDeliveryModal").hidden=true; preparationTarget=null;
+      try {await loadDeliveries();} catch(error){showLoadError(error); await deliveryMessage("Prepared successfully, but refresh failed: "+error.message);return;}
+      await deliveryMessage(data.message||"Items prepared successfully.");
+    } catch(error){await deliveryMessage("Unable to confirm preparation: "+error.message+". Refresh before retrying.");}
+    finally {eventBusy=false;submit.disabled=false;}
   }
   async function loadProfile() {
     try {
@@ -358,8 +396,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
       canManageSupplierReturns = profile?.is_active === true && profile.role === "Admin";
       if (document.getElementById("newSupplierReturn")) document.getElementById("newSupplierReturn").hidden = !canManageSupplierReturns;
-      canCreateEventDelivery = profile?.is_active === true && (profile.role === "Admin" || (profile.role === "Department Staff" && profile.department === "Operational"));
-      $("createDeliveryBtn").hidden = !canCreateEventDelivery || $("eventDeliveriesSection").hidden;
       $("userName").textContent = currentUser.name;
       $("userRole").textContent = profile?.role || "User";
 
@@ -373,14 +409,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // CREATE DELIVERY EVENTS
 
-  $("createDeliveryBtn").addEventListener("click", async () => {
-    if(!canCreateEventDelivery)return;
-    const button=$("createDeliveryBtn"); button.disabled=true;
-    try { await loadInventory(); $("createDeliveryForm").reset(); $("deliveryEventDate").value=today(); $("deliveryItemRows").replaceChildren(); addItemRow(); open("createDeliveryModal"); }
-    catch(error){deliveryMessage("Unable to load inventory: "+error.message);}
-    finally{button.disabled=false;}
-  });
-  $("addDeliveryItemBtn").addEventListener("click",addItemRow);
   $("createDeliveryForm").addEventListener("submit",createDelivery);
   $("eventDeliveriesTab").addEventListener("click",()=>loadDeliveries().catch(showLoadError));
 
@@ -416,8 +444,8 @@ document.addEventListener("DOMContentLoaded", () => {
       for (const id of [
         "deliveryReturnModal",
         "deliveryUsageModal",
-        "deliveryDetailsModal",
-        "createDeliveryModal"
+        "createDeliveryModal",
+        "deliveryDetailsModal"
       ]) {
         if (!$(id).hidden) {
           close(id);
@@ -447,7 +475,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // INITIALIZE PAGE
 
   refresh();
-  loadProfile();
+  loadProfile().then(()=>{if(!$("eventDeliveriesSection").hidden) return loadDeliveries();}).catch(showLoadError);
 });
 /* ==========================================
    DELIVERY MODULE TAB NAVIGATION
@@ -492,13 +520,6 @@ function switchDeliveryTab(tabName) {
 
     supplierSection.hidden = !isSupplier;
     eventSection.hidden = isSupplier || isReport || isReturns;
-    // Show Create Delivery only on the Event Deliveries tab
-const createDeliveryBtn =
-    document.getElementById("createDeliveryBtn");
-
-if (createDeliveryBtn) {
-    createDeliveryBtn.hidden = !canCreateEventDelivery || isSupplier || isReport || isReturns;
-}
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -1585,6 +1606,7 @@ inspectionForm?.addEventListener("submit", async event => {
         if (error) throw error;
         closeGoodsInspectionModal();
         await loadSupplierPurchaseOrders();
+        await loadSupplierReturns();
         deliveryMessage("Inspection finalized. Accepted quantities were added to inventory. Incomplete deliveries remain marked Lacking.");
     } catch (error) {
         console.error("Unable to finalize inspection:", error);
@@ -1741,6 +1763,8 @@ document.addEventListener("DOMContentLoaded", () => {
 const srEl = id => document.getElementById(id);
 let srRejected = [];
 let srReturns = [];
+let srBusy = false;
+let srLoadToken = 0;
 const srEsc = v => String(v ?? "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 async function loadSupplierReturns() {
@@ -1790,7 +1814,8 @@ function renderSupplierReturns() {
 async function openSupplierReturnForm() {
     const modal=srEl('supplierReturnModal');
     const msg=srEl('returnFormMessage');
-    if(!canManageSupplierReturns)return;
+    if(!canManageSupplierReturns || srBusy)return;
+    const token = ++srLoadToken;
     srRejected=[];
     srEl('supplierReturnForm').reset();
     srEl('returnRejectedItem').replaceChildren(new Option('Loading rejected items…',''));
@@ -1799,22 +1824,21 @@ async function openSupplierReturnForm() {
     modal.hidden=false;
     msg.textContent='Loading eligible rejected items...';
     try {
-        const {data, error}=await supabase.from('goods_receipt_items')
-          .select('receipt_item_id, receipt_id, quantity_rejected, purchase_order_items (items (item_name)), goods_receipts!inner (inspection_status)')
-          .gt('quantity_rejected',0).eq('goods_receipts.inspection_status','Completed');
-        if(error)throw error;
-        const {data: existing, error: re}=await supabase.from('supplier_returns').select('receipt_item_id,quantity_returned');
-        if(re)throw re;
+        const [data, existing] = await Promise.all([
+          fetchReportPages('goods_receipt_items', 'receipt_item_id, receipt_id, quantity_rejected, purchase_order_items (items (item_name)), goods_receipts!inner (inspection_status, receipt_number)', q=>q.gt('quantity_rejected',0).eq('goods_receipts.inspection_status','Completed').order('receipt_item_id')),
+          fetchReportPages('supplier_returns','receipt_item_id,quantity_returned',q=>q.order('return_id'))
+        ]);
+        if(token !== srLoadToken)return;
         const totals=new Map();
         for(const r of existing||[])totals.set(String(r.receipt_item_id),(totals.get(String(r.receipt_item_id))||0)+Number(r.quantity_returned));
         srRejected=(data||[]).map(r=>({...r, available:Math.max(0,Number(r.quantity_rejected)- (totals.get(String(r.receipt_item_id))||0))})).filter(r=>r.available>0);
         const sel=srEl('returnRejectedItem');sel.replaceChildren();
         if(!srRejected.length)sel.add(new Option('No eligible rejected items',''));
-        for(const r of srRejected)sel.add(new Option(`Receipt ${r.receipt_id} — ${r.purchase_order_items?.items?.item_name || 'Product'} (${r.available} available)`,String(r.receipt_item_id)));
+        for(const r of srRejected)sel.add(new Option(`${r.goods_receipts?.receipt_number || `Receipt ${r.receipt_id}`} — ${r.purchase_order_items?.items?.item_name || 'Product'} (${r.available} available)`,String(r.receipt_item_id)));
         updateSupplierReturnQuantity();
-        msg.textContent=srRejected.length?'Select an inspected rejected item.':'No unreturned rejected items available.';
+        msg.textContent=srRejected.length?'':'No rejected units available. Complete a supplier inspection with rejected goods first.';
         srEl('submitSupplierReturn').disabled=!srRejected.length;
-    }catch(e){msg.textContent=`Unable to load rejected items: ${e.message}`;srEl('submitSupplierReturn').disabled=true;}
+    }catch(e){if(token !== srLoadToken)return;msg.textContent=`Unable to load rejected items: ${e.message}`;srEl('submitSupplierReturn').disabled=true;}
 }
 function updateSupplierReturnQuantity(){
  const r=srRejected.find(x=>String(x.receipt_item_id)===srEl('returnRejectedItem')?.value);
@@ -1824,29 +1848,29 @@ function updateSupplierReturnQuantity(){
  srEl('returnReason').disabled=!r;
  srEl('returnRemarks').disabled=!r;
  srEl('submitSupplierReturn').disabled=!r;
- if(srEl('returnAvailableInfo'))srEl('returnAvailableInfo').textContent=r?`Available to return: ${r.available} rejected unit(s).`:'No eligible rejected item.';
+ if(srEl('returnAvailableInfo'))srEl('returnAvailableInfo').textContent=r?`Available to return: ${r.available} rejected unit(s).`:'';
 }
 document.addEventListener('DOMContentLoaded',()=>{
  srEl('refreshSupplierReturns')?.addEventListener('click',loadSupplierReturns);
  srEl('supplierReturnStatusFilter')?.addEventListener('change',renderSupplierReturns);
  srEl('newSupplierReturn')?.addEventListener('click',openSupplierReturnForm);
  srEl('returnRejectedItem')?.addEventListener('change',updateSupplierReturnQuantity);
- const close=()=>{srEl('supplierReturnModal').hidden=true;};
+ const close=()=>{if(srBusy)return; ++srLoadToken; srEl('supplierReturnModal').hidden=true;};
  srEl('closeSupplierReturn')?.addEventListener('click',close);
  srEl('cancelSupplierReturn')?.addEventListener('click',close);
  srEl('supplierReturnForm')?.addEventListener('submit',async ev=>{
   ev.preventDefault();
-  if(!canManageSupplierReturns)return;
+  if(!canManageSupplierReturns || srBusy)return;
   const selected=srRejected.find(x=>String(x.receipt_item_id)===srEl('returnRejectedItem').value);
   const qty=Number(srEl('returnQuantity').value);
   const msg=srEl('returnFormMessage');
   if(!selected||!Number.isSafeInteger(qty)||qty<1||qty>selected.available){msg.textContent='Enter a valid quantity within the available rejected amount.';return;}
-  const btn=srEl('submitSupplierReturn');btn.disabled=true;
+  const btn=srEl('submitSupplierReturn');srBusy=true;btn.disabled=true;srEl('cancelSupplierReturn').disabled=true;srEl('closeSupplierReturn').disabled=true;
   try{
    const {error}=await supabase.rpc('create_supplier_return',{p_receipt_item_id:selected.receipt_item_id,p_quantity:qty,p_reason:srEl('returnReason').value,p_remarks:srEl('returnRemarks').value.trim()||null});
    if(error)throw error;
-   close();srEl('supplierReturnForm').reset();await loadSupplierReturns();deliveryMessage('Supplier return created successfully.');
-  }catch(e){msg.textContent=`Unable to create return: ${e.message}`;}finally{btn.disabled=false;}
+   srBusy=false;close();srEl('supplierReturnForm').reset();await loadSupplierReturns();deliveryMessage('Supplier return created successfully.');
+  }catch(e){msg.textContent=`Unable to create return: ${e.message}`;}finally{srBusy=false;btn.disabled=srEl('supplierReturnModal').hidden;srEl('cancelSupplierReturn').disabled=false;srEl('closeSupplierReturn').disabled=false;}
  });
 });
 

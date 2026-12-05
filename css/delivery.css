@@ -1451,3 +1451,35 @@
 #pitakeMessageText {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;font-size:14px;}
 .pitake-message-footer {display:flex;justify-content:flex-end;gap:10px;padding:16px 24px;border-top:1px solid #e1d0c2;}
 #pitakeMessageCancel[hidden],#newSupplierReturn[hidden] {display:none!important;}
+
+.event-requisition-card {background:#fffaf4;border:1px solid #e8d6c7;border-radius:9px;padding:12px;margin-top:10px;color:#604247;font-size:12px;}
+.event-requisition-card p {margin:6px 0 0;}
+#deliveryRequisitionNote {margin-top:12px;}
+
+/* Step 8.2 product search */
+#deliveryProductSearch {width:100%;}
+#deliveryProductResults {margin-bottom:8px;}
+#deliveryProductResults .event-search-option small {line-height:1.5;}
+
+.delivery-checklist-header,.delivery-checklist-row{grid-template-columns:minmax(0,1fr) repeat(5,42px)}
+#deliveryReturnItems .delivery-form-group{margin-top:10px}
+#deliveryActionFooter{flex-wrap:wrap}
+
+/* Approved requisition queue */
+.delivery-status-ready-for-preparation {background:#e2eee5;color:#42634a;}
+
+/* Responsive supplier return dialog — scoped to Delivery */
+#supplierReturnModal {padding:12px;}
+#supplierReturnModal .goods-receipt-modal {width:min(620px,100%);max-height:calc(100dvh - 24px);display:flex;flex-direction:column;overflow:hidden;}
+#supplierReturnModal .goods-receipt-header {padding:16px 20px;flex-shrink:0;}
+#supplierReturnModal .goods-receipt-header h3 {font-size:clamp(20px,3vw,26px);margin:4px 0;}
+#closeSupplierReturn {border:0;background:transparent;color:#5b2633;font-size:24px;cursor:pointer;}
+#supplierReturnForm {display:flex;flex-direction:column;min-height:0;overflow:hidden;}
+#supplierReturnModal .goods-receipt-body {display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;padding:16px 20px;overflow-y:auto;min-height:0;}
+#supplierReturnModal .goods-receipt-body > :not(.sr-field) {grid-column:1/-1;}
+#supplierReturnModal .sr-field {display:grid;gap:6px;min-width:0;}
+#supplierReturnModal :is(input,select,textarea) {min-height:38px;padding:8px 10px;font-size:13px;}
+#supplierReturnModal textarea {min-height:60px;}
+#supplierReturnModal .goods-receipt-footer {flex-shrink:0;padding:12px 20px;background:#fffaf3;}
+#returnFormMessage:empty,#returnAvailableInfo:empty {display:none;}
+@media(max-width:480px){#supplierReturnModal .goods-receipt-body{grid-template-columns:1fr;padding:12px 14px;}#supplierReturnModal .goods-receipt-header,#supplierReturnModal .goods-receipt-footer{padding:12px 14px;}#supplierReturnModal .goods-receipt-footer button{flex:1;}}
