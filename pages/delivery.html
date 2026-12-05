@@ -489,6 +489,123 @@
  </div>
 </div>
 
+<!-- SUPPLIER REPLACEMENT VERIFICATION -->
+<div id="supplierReplacementModal"
+     class="goods-receipt-overlay" hidden>
+
+    <div class="goods-receipt-modal"
+         role="dialog"
+         aria-modal="true"
+         aria-labelledby="supplierReplacementTitle">
+
+        <div class="goods-receipt-header">
+            <div>
+                <span class="supplier-po-eyebrow">
+                    SUPPLIER RETURNS
+                </span>
+                <h3 id="supplierReplacementTitle">
+                    Verify Replacement
+                </h3>
+                <p id="replacementReturnInfo"></p>
+            </div>
+
+            <button type="button"
+                    id="closeSupplierReplacement"
+                    aria-label="Close">
+                &times;
+            </button>
+        </div>
+
+        <form id="supplierReplacementForm">
+
+            <div class="goods-receipt-body">
+
+                <div class="replacement-summary">
+
+                    <article>
+                        <span>Returned</span>
+                        <strong id="replacementReturned">0</strong>
+                    </article>
+
+                    <article>
+                        <span>Verified</span>
+                        <strong id="replacementVerified">0</strong>
+                    </article>
+
+                    <article>
+                        <span>Outstanding</span>
+                        <strong id="replacementOutstanding">0</strong>
+                    </article>
+
+                </div>
+
+                <label for="replacementReceipt">
+                    Accepted Replacement Receipt
+                </label>
+
+                <select id="replacementReceipt" required>
+                    <option value="">
+                        Select replacement receipt
+                    </option>
+                </select>
+
+                <p id="replacementReceiptInfo"
+                   class="goods-receipt-note">
+                </p>
+
+                <div class="sr-field">
+                    <label for="replacementQuantity">
+                        Quantity to Verify
+                    </label>
+
+                    <input id="replacementQuantity"
+                           type="number"
+                           min="1"
+                           step="1"
+                           required>
+                </div>
+
+                <div class="replacement-notice">
+                    Confirm that the selected receipt contains
+                    the actual replacement goods for this return.
+                    Verification does not increase inventory again.
+                </div>
+
+                <section class="replacement-history">
+                    <h4>Verification History</h4>
+                    <div id="replacementHistory">
+                        No verified replacements yet.
+                    </div>
+                </section>
+
+                <p id="replacementFormMessage"
+                   role="status"
+                   aria-live="polite">
+                </p>
+
+            </div>
+
+            <div class="goods-receipt-footer">
+
+                <button type="button"
+                        id="cancelSupplierReplacement">
+                    Cancel
+                </button>
+
+                <button type="submit"
+                        id="submitSupplierReplacement"
+                        disabled>
+                    Verify Replacement
+                </button>
+
+            </div>
+
+        </form>
+
+    </div>
+
+</div>
+
 <!-- EVENT DELIVERIES SECTION -->
 <div id="eventDeliveriesSection" hidden>
                 <!-- DELIVERY STATISTICS -->

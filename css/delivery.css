@@ -1483,3 +1483,115 @@
 #supplierReturnModal .goods-receipt-footer {flex-shrink:0;padding:12px 20px;background:#fffaf3;}
 #returnFormMessage:empty,#returnAvailableInfo:empty {display:none;}
 @media(max-width:480px){#supplierReturnModal .goods-receipt-body{grid-template-columns:1fr;padding:12px 14px;}#supplierReturnModal .goods-receipt-header,#supplierReturnModal .goods-receipt-footer{padding:12px 14px;}#supplierReturnModal .goods-receipt-footer button{flex:1;}}
+
+
+/* ==========================================
+   SUPPLIER REPLACEMENT VERIFICATION
+   ========================================== */
+
+.replacement-summary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 20px;
+}
+
+.replacement-summary article {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 15px;
+    border: 1px solid #e8d6c7;
+    border-radius: 12px;
+    background: #fffaf4;
+}
+
+.replacement-summary span {
+    font-size: 11px;
+    font-weight: 600;
+    color: #806269;
+}
+
+.replacement-summary strong {
+    font-size: 25px;
+    color: #632e3b;
+}
+
+.replacement-notice {
+    margin: 16px 0;
+    padding: 13px;
+    border: 1px solid #ead8b9;
+    border-radius: 10px;
+    background: #fbf1df;
+    color: #85632f;
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.replacement-history {
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid #e8d6c7;
+}
+
+.replacement-history h4 {
+    margin-bottom: 10px;
+    color: #632e3b;
+    font-size: 14px;
+}
+
+#replacementHistory {
+    font-size: 12px;
+    color: #806269;
+    line-height: 1.6;
+}
+
+.replacement-history-record {
+    margin-bottom: 8px;
+    padding: 12px;
+    border: 1px solid #e8d6c7;
+    border-radius: 9px;
+    background: #fffaf4;
+}
+
+.replacement-progress {
+    display: block;
+    margin-top: 5px;
+    color: #806269;
+    font-size: 11px;
+}
+
+.replacement-action-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+#replacementFormMessage {
+    margin-top: 12px;
+    font-size: 12px;
+    color: #783e4b;
+}
+
+#supplierReplacementModal[hidden] {
+    display: none !important;
+}
+
+#supplierReplacementModal button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+@media (max-width: 540px) {
+    .replacement-summary {
+        gap: 6px;
+    }
+
+    .replacement-summary article {
+        padding: 10px;
+    }
+
+    .replacement-summary strong {
+        font-size: 21px;
+    }
+}

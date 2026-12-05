@@ -1799,7 +1799,34 @@ function renderSupplierReturns() {
         const values=[r.return_number, item?.receipt_id ?? '—', item?.purchase_order_items?.items?.item_name ?? '—',r.quantity_returned,r.reason,r.status];
         for (const v of values) { const td=document.createElement('td');td.textContent=String(v ?? '—');tr.append(td); }
         const action=document.createElement('td');
-        const next = {'Pending':'Returned','Returned':'Awaiting Replacement','Awaiting Replacement':'Completed'}[r.status];
+        const next = {'Pending':'Returned','Returned':'Awaiting Replacement'}[r.status];
+
+        if (r.status === 'Awaiting Replacement' || r.status === 'Completed') {
+            const group = document.createElement('div');
+            group.className = 'replacement-action-group';
+
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'delivery-secondary-btn';
+
+            const editable =
+                r.status === 'Awaiting Replacement' &&
+                canManageSupplierReturns;
+
+            btn.textContent = editable
+                ? 'Verify Replacement'
+                : 'View Replacements';
+
+            btn.addEventListener('click', () => {
+                openSupplierReplacement(r, editable);
+            });
+
+            group.append(btn);
+            action.append(group);
+            tr.append(action);
+            rows.append(tr);
+            continue;
+        }
         if(next && canManageSupplierReturns){const btn=document.createElement('button');btn.type='button';btn.className='delivery-secondary-btn';btn.textContent=`Mark ${next}`;
           btn.addEventListener('click',async()=>{
             if(!await deliveryConfirm(`Change ${r.return_number} from ${r.status} to ${next}? This tracks return progress only; it does not receive replacement stock.`))return;
@@ -1894,3 +1921,447 @@ function showDeliveryDialog(message, confirmation = false) {
 }
 function deliveryMessage(message) { return showDeliveryDialog(message); }
 function deliveryConfirm(message) { return showDeliveryDialog(message, true); }
+
+
+/* ==========================================
+   SUPPLIER REPLACEMENT INTEGRATION
+   ========================================== */
+
+let replacementContext = null;
+let replacementCandidates = [];
+let replacementBusy = false;
+let replacementLoadToken = 0;
+
+function replacementEl(id) {
+    return document.getElementById(id);
+}
+
+function closeSupplierReplacement() {
+    if (replacementBusy) return;
+
+    ++replacementLoadToken;
+    replacementContext = null;
+    replacementCandidates = [];
+
+    replacementEl('supplierReplacementModal').hidden = true;
+}
+
+function renderReplacementHistory(records) {
+    const container = replacementEl('replacementHistory');
+    container.replaceChildren();
+
+    if (!records.length) {
+        container.textContent = 'No verified replacements yet.';
+        return;
+    }
+
+    for (const record of records) {
+        const card = document.createElement('div');
+        card.className = 'replacement-history-record';
+
+        const title = document.createElement('strong');
+        title.textContent =
+            record.goods_receipt_items?.goods_receipts?.receipt_number
+            || `Receipt item #${record.receipt_item_id}`;
+
+        const quantity = document.createElement('p');
+        quantity.textContent =
+            `Verified quantity: ${record.quantity_replaced}`;
+
+        const date = document.createElement('small');
+        date.textContent = record.created_at
+            ? new Date(record.created_at).toLocaleString('en-PH')
+            : '';
+
+        card.append(title, quantity, date);
+        container.append(card);
+    }
+}
+
+function updateReplacementQuantity() {
+    const selected = replacementCandidates.find(
+        row => String(row.receipt_item_id) ===
+            replacementEl('replacementReceipt').value
+    );
+
+    const input = replacementEl('replacementQuantity');
+    const button = replacementEl('submitSupplierReplacement');
+
+    const maximum = selected && replacementContext
+        ? Math.min(
+            selected.available,
+            replacementContext.outstanding
+        )
+        : 0;
+
+    input.max = maximum;
+    input.value = maximum > 0 ? String(maximum) : '';
+    input.disabled = maximum <= 0 || replacementBusy;
+
+    button.disabled =
+        maximum <= 0 ||
+        replacementBusy ||
+        !replacementContext?.editable;
+
+    replacementEl('replacementReceiptInfo').textContent =
+        selected
+            ? `${selected.available} accepted unit(s) available for verification.`
+            : 'No replacement receipt selected.';
+}
+
+async function openSupplierReplacement(returnRecord, editable) {
+    if (replacementBusy) return;
+
+    const token = ++replacementLoadToken;
+    const modal = replacementEl('supplierReplacementModal');
+    const message = replacementEl('replacementFormMessage');
+    const select = replacementEl('replacementReceipt');
+    const submit = replacementEl('submitSupplierReplacement');
+
+    replacementContext = null;
+    replacementCandidates = [];
+
+    replacementEl('supplierReplacementForm').reset();
+
+    replacementEl('supplierReplacementTitle').textContent =
+        editable ? 'Verify Replacement' : 'Replacement Details';
+
+    replacementEl('replacementReturnInfo').textContent =
+        returnRecord.return_number;
+
+    replacementEl('replacementReturned').textContent =
+        returnRecord.quantity_returned;
+
+    replacementEl('replacementVerified').textContent = '-';
+    replacementEl('replacementOutstanding').textContent = '-';
+
+    replacementEl('replacementHistory').textContent =
+        'Loading verification history...';
+
+    replacementEl('replacementReceiptInfo').textContent = '';
+
+    select.replaceChildren(new Option('Loading receipts...', ''));
+    select.disabled = true;
+
+    replacementEl('replacementQuantity').disabled = true;
+
+    submit.disabled = true;
+    submit.hidden = !editable;
+
+    message.textContent = 'Loading replacement details...';
+    modal.hidden = false;
+
+    try {
+        const { data: current, error: currentError } =
+            await supabase
+                .from('supplier_returns')
+                .select(
+                    'return_id, return_number, receipt_item_id, ' +
+                    'quantity_returned, status, created_at'
+                )
+                .eq('return_id', returnRecord.return_id)
+                .single();
+
+        if (currentError) throw currentError;
+
+        const history = await fetchReportPages(
+            'supplier_return_replacements',
+            'replacement_id, return_id, receipt_item_id, ' +
+            'quantity_replaced, created_at, ' +
+            'goods_receipt_items (goods_receipts (receipt_number))',
+            q => q.eq('return_id', current.return_id)
+                  .order('replacement_id')
+        );
+
+        if (token !== replacementLoadToken) return;
+
+        const verified = history.reduce(
+            (sum, row) => sum + Number(row.quantity_replaced),
+            0
+        );
+
+        const outstanding = Math.max(
+            0,
+            Number(current.quantity_returned) - verified
+        );
+
+        const allowed =
+            editable &&
+            canManageSupplierReturns &&
+            current.status === 'Awaiting Replacement' &&
+            outstanding > 0;
+
+        replacementContext = {
+            record: current,
+            verified,
+            outstanding,
+            editable: allowed
+        };
+
+        replacementEl('replacementReturned').textContent =
+            current.quantity_returned;
+
+        replacementEl('replacementVerified').textContent =
+            verified;
+
+        replacementEl('replacementOutstanding').textContent =
+            outstanding;
+
+        renderReplacementHistory(history);
+
+        submit.hidden = !allowed;
+
+        if (!allowed) {
+            select.replaceChildren(
+                new Option('Read-only replacement details', '')
+            );
+
+            message.textContent =
+                `Return status: ${current.status}`;
+
+            return;
+        }
+
+        const { data: original, error: originalError } =
+            await supabase
+                .from('goods_receipt_items')
+                .select('receipt_item_id, po_item_id')
+                .eq('receipt_item_id', current.receipt_item_id)
+                .single();
+
+        if (originalError) throw originalError;
+
+        const receipts = await fetchReportPages(
+            'goods_receipt_items',
+            'receipt_item_id, receipt_id, po_item_id, ' +
+            'quantity_accepted, ' +
+            'goods_receipts!inner (' +
+                'receipt_number, received_date, ' +
+                'inspection_status, receiving_status, remarks' +
+            ')',
+            q => q
+                .eq('po_item_id', original.po_item_id)
+                .neq('receipt_item_id', current.receipt_item_id)
+                .gt('quantity_accepted', 0)
+                .eq('goods_receipts.inspection_status', 'Completed')
+                .in('goods_receipts.receiving_status', [
+                    'Accepted',
+                    'Lacking'
+                ])
+                .gt('goods_receipts.received_date', current.created_at)
+                .order('receipt_item_id')
+        );
+
+        if (token !== replacementLoadToken) return;
+
+        const used = new Map();
+
+        if (receipts.length) {
+            const ids = receipts.map(row => row.receipt_item_id);
+
+            // Batch queries to avoid oversized request URLs.
+            for (let i = 0; i < ids.length; i += 100) {
+                const batch = ids.slice(i, i + 100);
+
+                const mappings = await fetchReportPages(
+                    'supplier_return_replacements',
+                    'replacement_id, receipt_item_id, quantity_replaced',
+                    q => q.in('receipt_item_id', batch)
+                          .order('replacement_id')
+                );
+
+                for (const row of mappings) {
+                    const key = String(row.receipt_item_id);
+
+                    used.set(
+                        key,
+                        (used.get(key) || 0) +
+                        Number(row.quantity_replaced)
+                    );
+                }
+            }
+        }
+
+        if (token !== replacementLoadToken) return;
+
+        const alreadyLinked = new Set(
+            history.map(row => String(row.receipt_item_id))
+        );
+
+        replacementCandidates = receipts
+            .map(row => ({
+                ...row,
+                available: Math.max(
+                    0,
+                    Number(row.quantity_accepted) -
+                    (used.get(String(row.receipt_item_id)) || 0)
+                )
+            }))
+            .filter(row =>
+                row.available > 0 &&
+                !alreadyLinked.has(String(row.receipt_item_id))
+            );
+
+        select.replaceChildren(
+            new Option('Select replacement receipt', '')
+        );
+
+        for (const row of replacementCandidates) {
+            const receipt = row.goods_receipts;
+
+            const label =
+                `${receipt.receipt_number} - ` +
+                `${row.available} available` +
+                (receipt.remarks ? ` - ${receipt.remarks}` : '');
+
+            select.add(
+                new Option(label, String(row.receipt_item_id))
+            );
+        }
+
+        select.disabled = !replacementCandidates.length;
+
+        message.textContent = replacementCandidates.length
+            ? 'Select the receipt containing the actual replacement goods.'
+            : 'No eligible unallocated replacement receipts found.';
+
+        updateReplacementQuantity();
+
+    } catch (error) {
+        if (token !== replacementLoadToken) return;
+
+        console.error('Replacement loading:', error);
+
+        replacementContext = null;
+        replacementCandidates = [];
+
+        submit.disabled = true;
+        select.disabled = true;
+
+        message.textContent =
+            `Unable to load replacements: ${error.message}`;
+    }
+}
+
+async function submitSupplierReplacement(event) {
+    event.preventDefault();
+
+    if (
+        replacementBusy ||
+        !canManageSupplierReturns ||
+        !replacementContext?.editable
+    ) return;
+
+    const selected = replacementCandidates.find(
+        row => String(row.receipt_item_id) ===
+            replacementEl('replacementReceipt').value
+    );
+
+    const quantity = Number(
+        replacementEl('replacementQuantity').value
+    );
+
+    const message = replacementEl('replacementFormMessage');
+
+    if (
+        !selected ||
+        !Number.isSafeInteger(quantity) ||
+        quantity < 1 ||
+        quantity > selected.available ||
+        quantity > replacementContext.outstanding
+    ) {
+        message.textContent = 'Enter a valid replacement quantity.';
+        return;
+    }
+
+    const current = replacementContext.record;
+    const submit = replacementEl('submitSupplierReplacement');
+    const cancel = replacementEl('cancelSupplierReplacement');
+    const close = replacementEl('closeSupplierReplacement');
+    const select = replacementEl('replacementReceipt');
+    const input = replacementEl('replacementQuantity');
+
+    replacementBusy = true;
+
+    submit.disabled = true;
+    cancel.disabled = true;
+    close.disabled = true;
+    select.disabled = true;
+    input.disabled = true;
+
+    let saved = false;
+
+    try {
+        const confirmed = await deliveryConfirm(
+            `Verify ${quantity} replacement unit(s) from ` +
+            `${selected.goods_receipts.receipt_number} for ` +
+            `${current.return_number}? ` +
+            'This will not increase inventory again.'
+        );
+
+        if (!confirmed) return;
+
+        message.textContent = 'Verifying replacement...';
+
+        const { data, error } = await supabase.rpc(
+            'verify_supplier_return_replacement',
+            {
+                p_return_id: current.return_id,
+                p_receipt_item_id: selected.receipt_item_id,
+                p_quantity: quantity
+            }
+        );
+
+        if (error) throw error;
+
+        saved = true;
+
+        replacementBusy = false;
+        closeSupplierReplacement();
+
+        await loadSupplierReturns();
+
+        deliveryMessage(
+            data?.status === 'Completed'
+                ? 'Replacement verified. Supplier return completed successfully.'
+                : `Replacement verified. ${data?.remaining_quantity ?? '?'} unit(s) remaining.`
+        );
+
+    } catch (error) {
+        console.error('Replacement verification:', error);
+
+        if (saved) {
+            deliveryMessage(
+                'Replacement saved, but the interface could not refresh. Reload the page.'
+            );
+        } else {
+            message.textContent =
+                `Unable to verify replacement: ${error.message}`;
+        }
+
+    } finally {
+        replacementBusy = false;
+
+        cancel.disabled = false;
+        close.disabled = false;
+
+        if (!saved) {
+            select.disabled = !replacementCandidates.length;
+            updateReplacementQuantity();
+        }
+    }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    replacementEl('closeSupplierReplacement')
+        ?.addEventListener('click', closeSupplierReplacement);
+
+    replacementEl('cancelSupplierReplacement')
+        ?.addEventListener('click', closeSupplierReplacement);
+
+    replacementEl('replacementReceipt')
+        ?.addEventListener('change', updateReplacementQuantity);
+
+    replacementEl('supplierReplacementForm')
+        ?.addEventListener('submit', submitSupplierReplacement);
+});
