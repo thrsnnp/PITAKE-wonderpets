@@ -1,0 +1,1766 @@
+import { supabase } from "./supabaseClient.js";
+
+// ==========================================
+// 1. PAGE DATA
+// ==========================================
+
+let currentUser = null;
+let currentProfile = null;
+
+let requisitionRecords = [];
+let inventoryItems = [];
+let userRecords = [];
+
+let currentPage = 1;
+const rowsPerPage = 8;
+
+// NEW: Tracks whether the modal is editing an existing requisition.
+let editingRequisitionId = null;
+
+// ==========================================
+// 2. HELPER FUNCTIONS
+// ==========================================
+
+function getElement(id) {
+    return document.getElementById(id);
+}
+
+function showMessage(message) {
+    alert(message);
+}
+
+function formatDate(date) {
+    if (!date) return "N/A";
+
+    return new Date(date).toLocaleDateString("en-PH", {
+        year: "numeric",
+        month: "short",
+        day: "numeric"
+    });
+}
+
+function escapeHTML(value) {
+    return String(value ?? "").replace(/[&<>"']/g, character => {
+        const entities = {
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#039;"
+        };
+
+        return entities[character];
+    });
+}
+
+function getFullName(user) {
+    if (!user) return "Unknown User";
+
+    return `${user.first_name || ""} ${user.last_name || ""}`.trim()
+        || "Unknown User";
+}
+
+function getStatusClass(status) {
+    return String(status || "Pending")
+        .toLowerCase()
+        .replace(/\s+/g, "-");
+}
+
+function getAvailableStock(item) {
+    return Math.max(
+        0,
+        Number(item.current_stock || 0) -
+        Number(item.reserved_stock || 0)
+    );
+}
+
+// ==========================================
+// 3. INITIALIZE THE PAGE
+// ==========================================
+
+async function initializePage() {
+    try {
+        const {
+            data: { user },
+            error
+        } = await supabase.auth.getUser();
+
+        if (error || !user) {
+            window.location.href = "../index.html";
+            return;
+        }
+
+        currentUser = user;
+
+        const { data: profile, error: profileError } = await supabase
+            .from("users")
+            .select("first_name, last_name, role, department")
+            .eq("id", user.id)
+            .single();
+
+        if (profileError) throw profileError;
+
+        currentProfile = profile;
+
+        if (getElement("userName")) {
+            getElement("userName").textContent = getFullName(profile);
+        }
+
+        if (getElement("userRole")) {
+            getElement("userRole").textContent = profile.role || "";
+        }
+
+        if (getElement("pageDate")) {
+            getElement("pageDate").textContent =
+                new Date().toLocaleDateString("en-PH", {
+                    year: "numeric",
+                    month: "long",
+                    day: "numeric"
+                });
+        }
+
+        await Promise.all([
+            loadRequisitions(),
+            loadInventoryItems()
+        ]);
+
+    } catch (error) {
+        console.error("Page initialization error:", error);
+        showMessage("Unable to initialize the requisition page.");
+    }
+}
+
+// ==========================================
+// 4. LOAD REQUISITIONS
+// ==========================================
+
+async function loadRequisitions() {
+    try {
+        const { data, error } = await supabase
+            .from("requisitions")
+            .select("*")
+            .order("request_date", { ascending: false });
+
+        if (error) throw error;
+
+        requisitionRecords = data || [];
+
+        await loadRequesterInformation();
+
+        updateRequisitionStatistics();
+
+        await displayRequisitionRecords();
+
+    } catch (error) {
+        console.error("Requisition loading error:", error);
+        showMessage("Unable to load requisitions.");
+    }
+}
+
+// ==========================================
+// 5. LOAD REQUESTER INFORMATION
+// ==========================================
+
+async function loadRequesterInformation() {
+    const requesterIds = [
+        ...new Set(
+            requisitionRecords
+                .map(record => record.requested_by)
+                .filter(Boolean)
+        )
+    ];
+
+    if (requesterIds.length === 0) {
+        userRecords = [];
+        return;
+    }
+
+    const { data, error } = await supabase
+        .from("users")
+        .select("id, first_name, last_name, department")
+        .in("id", requesterIds);
+
+    if (error) throw error;
+
+    userRecords = data || [];
+
+    console.log("REQUESTER IDS:", requesterIds);
+    console.log("LOADED USER RECORDS:", userRecords);
+    console.log("NUMBER OF USER RECORDS:", userRecords.length);
+}
+
+function getRequester(userId) {
+    return userRecords.find(user => user.id === userId);
+}
+
+// ==========================================
+// 6. DISPLAY REQUISITION TABLE
+// ==========================================
+
+async function displayRequisitionRecords() {
+    const tableBody = getElement("requisitionTableBody");
+
+    if (!tableBody) return;
+
+    let filteredRecords = [...requisitionRecords];
+
+    const searchValue =
+        getElement("searchInput")?.value.trim().toLowerCase() || "";
+
+    const statusValue =
+        getElement("statusFilter")?.value || "";
+
+    const dateValue =
+        getElement("dateFilter")?.value || "";
+
+    // SEARCH FILTER
+    if (searchValue) {
+        filteredRecords = filteredRecords.filter(record => {
+            const requester = getRequester(record.requested_by);
+
+            const requesterName = getFullName(requester).toLowerCase();
+
+            return (
+                String(record.requisition_number || "")
+                    .toLowerCase().includes(searchValue) ||
+
+                requesterName.includes(searchValue) ||
+
+                String(record.purpose || "")
+                    .toLowerCase().includes(searchValue)
+            );
+        });
+    }
+
+    // STATUS FILTER
+    if (statusValue) {
+        filteredRecords = filteredRecords.filter(
+            record => record.status === statusValue
+        );
+    }
+
+    // DATE FILTER
+    if (dateValue) {
+        filteredRecords = filteredRecords.filter(record => {
+            if (!record.request_date) return false;
+
+            const requestDate = new Date(record.request_date)
+                .toLocaleDateString("en-CA");
+
+            return requestDate === dateValue;
+        });
+    }
+
+    // PAGINATION
+    const totalPages = Math.max(
+        1,
+        Math.ceil(filteredRecords.length / rowsPerPage)
+    );
+
+    if (currentPage > totalPages) {
+        currentPage = totalPages;
+    }
+
+    const startIndex = (currentPage - 1) * rowsPerPage;
+
+    const displayedRecords = filteredRecords.slice(
+        startIndex,
+        startIndex + rowsPerPage
+    );
+
+    if (displayedRecords.length === 0) {
+        tableBody.innerHTML = `
+            <tr>
+                <td colspan="8">
+                    No requisition records found.
+                </td>
+            </tr>
+        `;
+
+        updatePagination(filteredRecords.length, totalPages);
+        return;
+    }
+
+    tableBody.innerHTML = `
+        <tr>
+            <td colspan="8">Loading requisition records...</td>
+        </tr>
+    `;
+
+    try {
+        const itemSummaryMap =
+            await loadRequisitionItemSummary(displayedRecords);
+
+        tableBody.innerHTML = displayedRecords.map(record => {
+            const requester = getRequester(record.requested_by);
+
+            const requesterName = getFullName(requester);
+
+            const itemSummary =
+                itemSummaryMap[record.requisition_id] || {
+                    itemCount: 0,
+                    totalQuantity: 0
+                };
+
+            const status = record.status || "Pending";
+
+            return `
+                <tr>
+                    <td>
+                        ${escapeHTML(record.requisition_number || "N/A")}
+                    </td>
+
+                    <td>
+                        ${escapeHTML(requesterName)}
+                    </td>
+
+                    <td>
+                        ${formatDate(record.request_date)}
+                    </td>
+
+                    <td>
+                        ${itemSummary.itemCount}
+                    </td>
+
+                    <td>
+                        ${itemSummary.totalQuantity}
+                    </td>
+
+                    <td>
+                        ${escapeHTML(record.purpose || "N/A")}
+                    </td>
+
+                    <td>
+                        <span class="status-badge status-${getStatusClass(status)}">
+                            ${escapeHTML(status)}
+                        </span>
+                    </td>
+
+                    <td>
+                        <button
+                            type="button"
+                            class="view-requisition-btn"
+                            data-view-id="${escapeHTML(record.requisition_id)}"
+                            title="View requisition details"
+                            aria-label="View requisition details"
+                        >
+                            <svg
+                                xmlns="http://www.w3.org/2000/svg"
+                                width="18"
+                                height="18"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.8"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                aria-hidden="true"
+                            >
+                                <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/>
+                                <circle cx="12" cy="12" r="3"/>
+                            </svg>
+                        </button>
+                    </td>
+                </tr>
+            `;
+        }).join("");
+
+    } catch (error) {
+        console.error("Item summary loading error:", error);
+
+        tableBody.innerHTML = `
+            <tr>
+                <td colspan="8">
+                    Unable to display requisition records.
+                </td>
+            </tr>
+        `;
+    }
+
+    updatePagination(filteredRecords.length, totalPages);
+}
+
+// ==========================================
+// 7. LOAD REQUISITION ITEM SUMMARY
+// ==========================================
+
+async function loadRequisitionItemSummary(records) {
+    const requisitionIds = records.map(
+        record => record.requisition_id
+    );
+
+    const itemSummaryMap = {};
+
+    if (requisitionIds.length === 0) {
+        return itemSummaryMap;
+    }
+
+    const { data, error } = await supabase
+        .from("requisition_items")
+        .select("requisition_id, requested_quantity")
+        .in("requisition_id", requisitionIds);
+
+    if (error) throw error;
+
+    (data || []).forEach(item => {
+        const requisitionId = item.requisition_id;
+
+        if (!itemSummaryMap[requisitionId]) {
+            itemSummaryMap[requisitionId] = {
+                itemCount: 0,
+                totalQuantity: 0
+            };
+        }
+
+        itemSummaryMap[requisitionId].itemCount++;
+
+        itemSummaryMap[requisitionId].totalQuantity +=
+            Number(item.requested_quantity || 0);
+    });
+
+    return itemSummaryMap;
+}
+
+// ==========================================
+// 8. UPDATE REQUISITION STATISTICS
+// ==========================================
+
+function updateRequisitionStatistics() {
+    const total = requisitionRecords.length;
+
+    const pending = requisitionRecords.filter(
+        record => record.status === "Pending"
+    ).length;
+
+    const approved = requisitionRecords.filter(
+        record => record.status === "Approved"
+    ).length;
+
+    const rejected = requisitionRecords.filter(
+        record => record.status === "Rejected"
+    ).length;
+
+    if (getElement("totalRequests")) {
+        getElement("totalRequests").textContent = total;
+    }
+
+    if (getElement("pendingRequests")) {
+        getElement("pendingRequests").textContent = pending;
+    }
+
+    if (getElement("approvedRequests")) {
+        getElement("approvedRequests").textContent = approved;
+    }
+
+    if (getElement("rejectedRequests")) {
+        getElement("rejectedRequests").textContent = rejected;
+    }
+}
+
+// ==========================================
+// 9. UPDATE PAGINATION
+// ==========================================
+
+function updatePagination(totalRecords, totalPages) {
+    if (getElement("pageNumberText")) {
+        getElement("pageNumberText").textContent =
+            `${currentPage} / ${totalPages}`;
+    }
+
+    if (getElement("rowCountText")) {
+        getElement("rowCountText").textContent =
+            `Showing ${
+                totalRecords === 0
+                    ? 0
+                    : (currentPage - 1) * rowsPerPage + 1
+            }-${Math.min(currentPage * rowsPerPage, totalRecords)} of ${totalRecords}`;
+    }
+
+    if (getElement("previousPageBtn")) {
+        getElement("previousPageBtn").disabled = currentPage <= 1;
+    }
+
+    if (getElement("nextPageBtn")) {
+        getElement("nextPageBtn").disabled = currentPage >= totalPages;
+    }
+}
+
+function previousPage() {
+    if (currentPage > 1) {
+        currentPage--;
+        displayRequisitionRecords();
+    }
+}
+
+function nextPage() {
+    currentPage++;
+    displayRequisitionRecords();
+}
+
+// ==========================================
+// 10. LOAD INVENTORY ITEMS
+// ==========================================
+
+async function loadInventoryItems() {
+    try {
+        const { data, error } = await supabase
+            .from("items")
+            .select(`
+                item_id,
+                item_name,
+                unit,
+                current_stock,
+                reserved_stock,
+                is_active
+            `)
+            .eq("is_active", true)
+            .order("item_name");
+
+        if (error) throw error;
+
+        inventoryItems = data || [];
+
+    } catch (error) {
+        console.error("Inventory item loading error:", error);
+        showMessage("Unable to load inventory items.");
+    }
+}
+
+// ==========================================
+// 11. OPEN AND CLOSE REQUISITION MODAL
+// ==========================================
+
+// NEW: Changes the modal title and submit button depending
+// on whether the user is creating or editing a requisition.
+
+function setRequisitionModalMode(isEditing) {
+    const modal = getElement("requisitionModal");
+
+    if (!modal) return;
+
+    const heading = modal.querySelector(
+        ".modal-header h2, .modal-header h3, .modal-title, h2, h3"
+    );
+
+    const submitButton = modal.querySelector(
+        '#requisitionForm button[type="submit"], #requisitionForm input[type="submit"]'
+    );
+
+    if (heading) {
+        heading.textContent = isEditing
+            ? "Edit Requisition"
+            : "Create Requisition";
+    }
+
+    if (submitButton) {
+        submitButton.textContent = isEditing
+            ? "Save Changes"
+            : "Submit Request";
+    }
+}
+
+function openRequisitionModal() {
+    const modal = getElement("requisitionModal");
+
+    if (!modal) return;
+
+    // Reset editing mode when creating a new requisition.
+    editingRequisitionId = null;
+
+    const form = getElement("requisitionForm");
+
+    if (form) form.reset();
+
+    const container = getElement("requisitionItemsContainer");
+
+    if (container) container.innerHTML = "";
+
+    setRequisitionModalMode(false);
+
+    addRequisitionItemRow();
+
+    modal.classList.remove("hidden");
+}
+
+function closeRequisitionModal() {
+    const modal = getElement("requisitionModal");
+
+    if (modal) {
+        modal.classList.add("hidden");
+    }
+
+    // Clear editing mode when the modal closes.
+    editingRequisitionId = null;
+
+    setRequisitionModalMode(false);
+}
+
+// ==========================================
+// 12. ADD REQUISITION ITEM ROW
+// ==========================================
+
+// UPDATED: Supports preselected inventory items and quantities
+// when opening an existing requisition for editing.
+
+
+// ==========================================
+// 12. ADD REQUISITION ITEM ROW
+// ==========================================
+
+// Creates a styled requisition item card.
+// Supports preselected items and quantities during editing.
+
+function addRequisitionItemRow(
+    selectedItemId = "",
+    requestedQuantity = ""
+) {
+    const container = getElement("requisitionItemsContainer");
+
+    if (!container) return;
+
+    if (inventoryItems.length === 0) {
+        showMessage("No active inventory items are available.");
+        return;
+    }
+
+    const itemOptions = inventoryItems.map(item => {
+        const availableStock = getAvailableStock(item);
+
+        const isSelected =
+            String(item.item_id) === String(selectedItemId);
+
+        return `
+            <option
+                value="${escapeHTML(item.item_id)}"
+                ${isSelected ? "selected" : ""}
+            >
+                ${escapeHTML(item.item_name)}
+                (${availableStock} ${escapeHTML(item.unit || "")} available)
+            </option>
+        `;
+    }).join("");
+
+    const row = document.createElement("div");
+
+    row.className = "requisition-item-row";
+
+    row.innerHTML = `
+        <div class="requisition-item-card-header">
+            <span class="requisition-item-number"></span>
+
+            <button
+                type="button"
+                class="remove-item-btn"
+                aria-label="Remove item"
+                title="Remove this item"
+            >
+                &times;
+            </button>
+        </div>
+
+        <div class="requisition-item-fields">
+
+            <div class="form-group">
+                <label>Inventory Item</label>
+
+                <select class="requisition-item-select" required>
+                    <option value="">Select an item</option>
+                    ${itemOptions}
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label>Requested Quantity</label>
+
+                <input
+                    type="number"
+                    class="requisition-item-quantity"
+                    min="1"
+                    step="1"
+                    placeholder="Enter quantity"
+                    value="${escapeHTML(requestedQuantity)}"
+                    required
+                >
+            </div>
+
+        </div>
+    `;
+
+    container.appendChild(row);
+
+    // Update item numbering
+    function updateItemNumbers() {
+        const rows = container.querySelectorAll(
+            ".requisition-item-row"
+        );
+
+        rows.forEach((itemRow, index) => {
+            const number = itemRow.querySelector(
+                ".requisition-item-number"
+            );
+
+            if (number) {
+                number.textContent =
+                    `ITEM ${String(index + 1).padStart(2, "0")}`;
+            }
+        });
+    }
+
+    updateItemNumbers();
+
+    // Prevent removing the last remaining item row.
+    row.querySelector(".remove-item-btn").addEventListener(
+        "click",
+        () => {
+            const rows = container.querySelectorAll(
+                ".requisition-item-row"
+            );
+
+            if (rows.length <= 1) {
+                showMessage(
+                    "A requisition must have at least one inventory item."
+                );
+                return;
+            }
+
+            row.remove();
+            updateItemNumbers();
+        }
+    );
+}
+
+
+// ==========================================
+// 13. REQUISITION FORM SUBMISSION
+// ==========================================
+
+// UPDATED:
+// - New requisitions still use submit_requisition.
+// - Existing Pending requisitions use update_requisition.
+
+async function handleRequisitionSubmission(event) {
+    event.preventDefault();
+
+    const form = event.target;
+    const submitButton = event.submitter;
+
+    if (!currentUser) {
+        showMessage("Your session has expired. Please log in again.");
+        return;
+    }
+
+    const purpose =
+        getElement("requisitionPurpose")?.value.trim();
+
+    const isBulk =
+        getElement("isBulkRequisition")?.checked || false;
+
+    const itemRows = document.querySelectorAll(
+        ".requisition-item-row"
+    );
+
+    if (!purpose) {
+        showMessage("Please provide the purpose of your requisition.");
+        return;
+    }
+
+    if (itemRows.length === 0) {
+        showMessage("Please add at least one inventory item.");
+        return;
+    }
+
+    const requestedItems = [];
+    const selectedItemIds = new Set();
+
+    for (const row of itemRows) {
+        const itemId = row.querySelector(
+            ".requisition-item-select"
+        )?.value;
+
+        const quantity = Number(
+            row.querySelector(".requisition-item-quantity")?.value
+        );
+
+        if (!itemId || !Number.isInteger(quantity) || quantity < 1) {
+            showMessage(
+                "Please select an item and enter a valid quantity."
+            );
+            return;
+        }
+
+        if (selectedItemIds.has(itemId)) {
+            showMessage(
+                "You have selected the same inventory item more than once."
+            );
+            return;
+        }
+
+        selectedItemIds.add(itemId);
+
+        requestedItems.push({
+            item_id: Number(itemId),
+            quantity: quantity
+        });
+    }
+
+    try {
+        if (submitButton) {
+            submitButton.disabled = true;
+        }
+
+        let result;
+
+        // EDIT EXISTING REQUISITION
+        if (editingRequisitionId !== null) {
+        const editItems = requestedItems.map((item) => ({
+            item_id: Number(item.item_id),
+            quantity: Number(item.quantity)
+        }));
+
+            result = await supabase.rpc(
+                "update_requisition",
+                {
+                    p_requisition_id: editingRequisitionId,
+                    p_purpose: purpose,
+                    p_is_bulk: isBulk,
+                    p_items: editItems
+                }
+            );
+
+            if (result.error) throw result.error;
+
+            const updatedRequisitionId = editingRequisitionId;
+
+            console.log(
+                "Requisition updated successfully:",
+                updatedRequisitionId
+            );
+
+            form.reset();
+
+            const container = getElement("requisitionItemsContainer");
+
+            if (container) {
+                container.innerHTML = "";
+            }
+
+            closeRequisitionModal();
+
+            await loadRequisitions();
+
+            await viewRequisitionDetails(updatedRequisitionId);
+
+            showMessage("Requisition updated successfully!");
+
+        } else {
+            // CREATE NEW REQUISITION
+            result = await supabase.rpc(
+                "submit_requisition",
+                {
+                    p_purpose: purpose,
+                    p_is_bulk: isBulk,
+                    p_items: requestedItems
+                }
+            );
+
+            if (result.error) throw result.error;
+
+            console.log(
+                "Requisition submitted successfully:",
+                result.data
+            );
+
+            form.reset();
+
+            const container = getElement("requisitionItemsContainer");
+
+            if (container) {
+                container.innerHTML = "";
+            }
+
+            closeRequisitionModal();
+
+            await loadRequisitions();
+
+            showMessage(
+                `Requisition submitted successfully! Requisition ID: ${result.data}`
+            );
+        }
+
+    } catch (error) {
+        console.error("Requisition submission error:", error);
+
+        showMessage(
+            error.message ||
+            "Unable to save requisition. Please try again."
+        );
+
+    } finally {
+        if (submitButton) {
+            submitButton.disabled = false;
+        }
+    }
+}
+
+
+// ==========================================
+// 13A. CLOSE REQUISITION DETAILS DRAWER
+// ==========================================
+
+function closeDetailDrawer() {
+    const drawer = getElement("detailDrawer");
+
+    if (!drawer) return;
+
+    drawer.classList.add("hidden");
+    drawer.setAttribute("aria-hidden", "true");
+}
+
+
+// ==========================================
+// 13B. OPEN REQUISITION FOR EDITING
+// ==========================================
+
+async function openEditRequisitionModal(requisitionId) {
+
+    // Find the selected requisition record.
+    const record = requisitionRecords.find(
+        item =>
+            String(item.requisition_id) === String(requisitionId)
+    );
+
+    if (!record) {
+        showMessage("Requisition record not found.");
+        return;
+    }
+
+    // Verify that the current user is the original requester.
+    if (String(record.requested_by) !== String(currentUser?.id)) {
+        showMessage("You can only edit your own requisitions.");
+        return;
+    }
+
+    // Only Pending requisitions can be edited.
+    if (record.status !== "Pending") {
+        showMessage("Only Pending requisitions can be edited.");
+        return;
+    }
+
+    try {
+        const { data, error } = await supabase
+            .from("requisition_items")
+            .select("item_id, requested_quantity")
+            .eq("requisition_id", record.requisition_id);
+
+        if (error) throw error;
+
+        const existingItems = data || [];
+
+        if (existingItems.length === 0) {
+            showMessage("This requisition has no items to edit.");
+            return;
+        }
+
+        const modal = getElement("requisitionModal");
+        const form = getElement("requisitionForm");
+        const container = getElement("requisitionItemsContainer");
+
+        if (!modal || !form || !container) return;
+
+        // Close the details drawer before opening the edit modal.
+        closeDetailDrawer();
+
+        // Set editing mode.
+        editingRequisitionId = record.requisition_id;
+
+        // Populate the existing requisition details.
+        if (getElement("requisitionPurpose")) {
+            getElement("requisitionPurpose").value =
+                record.purpose || "";
+        }
+
+        if (getElement("isBulkRequisition")) {
+            getElement("isBulkRequisition").checked =
+                Boolean(record.is_bulk);
+        }
+
+        // Rebuild the item rows using the saved item details.
+        container.innerHTML = "";
+
+        existingItems.forEach(item => {
+            addRequisitionItemRow(
+                item.item_id,
+                item.requested_quantity
+            );
+        });
+
+        setRequisitionModalMode(true);
+
+        modal.classList.remove("hidden");
+        modal.setAttribute("aria-hidden", "false");
+
+    } catch (error) {
+        console.error("Unable to open requisition for editing:", error);
+
+        showMessage(
+            error.message ||
+            "Unable to load requisition details for editing."
+        );
+    }
+}
+
+
+// ==========================================
+// 13B. CANCEL REQUISITION
+// ==========================================
+
+async function handleCancelRequisition(requisitionId) {
+    const record = requisitionRecords.find(
+        item =>
+            String(item.requisition_id) === String(requisitionId)
+    );
+
+    if (!record) {
+        showMessage("Requisition record not found.");
+        return;
+    }
+
+    // Verify that the current user is the original requester.
+    if (String(record.requested_by) !== String(currentUser?.id)) {
+        showMessage("You can only cancel your own requisitions.");
+        return;
+    }
+
+    // Only Pending requisitions can be cancelled.
+    if (record.status !== "Pending") {
+        showMessage(
+            "Only Pending requisitions can be cancelled."
+        );
+        return;
+    }
+
+    const confirmed = window.confirm(
+        "Are you sure you want to cancel this requisition? This action cannot be undone."
+    );
+
+    if (!confirmed) return;
+
+    const footer = getElement("drawerFooter");
+
+    const buttons = footer?.querySelectorAll("button") || [];
+
+    buttons.forEach(button => {
+        button.disabled = true;
+    });
+
+    try {
+        const { error } = await supabase.rpc(
+            "cancel_requisition",
+            {
+                p_requisition_id: requisitionId
+            }
+        );
+
+        if (error) throw error;
+
+        await loadRequisitions();
+
+        await viewRequisitionDetails(requisitionId);
+
+        showMessage("Requisition cancelled successfully!");
+
+    } catch (error) {
+        console.error("Requisition cancellation error:", error);
+
+        showMessage(
+            error.message ||
+            "Unable to cancel requisition. Please try again."
+        );
+
+        buttons.forEach(button => {
+            button.disabled = false;
+        });
+    }
+}
+
+// ==========================================
+// 14. APPROVE / REJECT / EDIT / CANCEL ACTIONS
+// ==========================================
+
+// UPDATED:
+// - Requesters can edit or cancel their own Pending requisitions.
+// - Admin and Head Manager can still approve or reject other users' requests.
+// - Users cannot review their own requisitions.
+
+
+function renderReviewActions(record) {
+    const footer = getElement("drawerFooter");
+
+    if (!footer) return;
+
+    footer.innerHTML = "";
+
+    const role = currentProfile?.role;
+
+    const isAdmin = role === "Admin";
+    const isHeadManager = role === "Head Manager";
+    const isAuthorizedReviewer = isAdmin || isHeadManager;
+
+    const isPending = record.status === "Pending";
+
+    const isOwnRequest =
+        String(record.requested_by) === String(currentUser?.id);
+
+    // REQUESTER ACTIONS
+    if (isOwnRequest && isPending) {
+        footer.innerHTML = `
+            <div class="requester-actions">
+                <p>You can edit or cancel your pending requisition.</p>
+
+                <button
+                    type="button"
+                    class="edit-requisition-btn"
+                    data-requisition-id="${escapeHTML(record.requisition_id)}"
+                >
+                    Edit Requisition
+                </button>
+
+                <button
+                    type="button"
+                    class="cancel-requisition-btn"
+                    data-requisition-id="${escapeHTML(record.requisition_id)}"
+                >
+                    Cancel Requisition
+                </button>
+            </div>
+        `;
+        return;
+    }
+
+    // NON-PENDING REQUISITIONS
+    if (!isPending) {
+        footer.innerHTML = `
+            <p>This requisition has already been reviewed or is no longer pending.</p>
+        `;
+        return;
+    }
+
+    // REVIEWER PERMISSION
+    if (!isAuthorizedReviewer) {
+        footer.innerHTML = `
+            <p>You do not have permission to review requisitions.</p>
+        `;
+        return;
+    }
+
+    // PREVENT SELF-APPROVAL
+    if (isOwnRequest) {
+        footer.innerHTML = `
+            <p>You cannot review your own requisition.</p>
+        `;
+        return;
+    }
+
+    // HEAD MANAGER DEPARTMENT RESTRICTION
+    if (isHeadManager) {
+        const requester = getRequester(record.requested_by);
+
+        if (!requester) {
+            footer.innerHTML = `
+                <p>Unable to verify the requester's department.</p>
+            `;
+            return;
+        }
+
+        const managerDepartment = currentProfile?.department;
+        const requesterDepartment = requester.department;
+
+        if (
+            !managerDepartment ||
+            !requesterDepartment ||
+            managerDepartment !== requesterDepartment
+        ) {
+            footer.innerHTML = `
+                <p>
+                    You can only review requisitions submitted by employees
+                    in your own department.
+                </p>
+            `;
+            return;
+        }
+    }
+
+    // APPROVE / REJECT BUTTONS
+    footer.innerHTML = `
+        <div class="review-actions">
+            <div class="form-group review-remarks-group">
+                <label for="reviewRemarks">
+                    Review Remarks
+                    <span>Optional</span>
+                </label>
+
+                <textarea
+                    id="reviewRemarks"
+                    placeholder="Write your comments or reason for your decision..."
+                    rows="3"
+                ></textarea>
+            </div>
+
+            <div class="review-buttons">
+                <button
+                    type="button"
+                    class="reject-requisition-btn"
+                    data-review-id="${escapeHTML(record.requisition_id)}"
+                    data-decision="Rejected"
+                >
+                    <span class="review-button-icon">×</span>
+                    Reject Request
+                </button>
+
+                <button
+                    type="button"
+                    class="approve-requisition-btn"
+                    data-review-id="${escapeHTML(record.requisition_id)}"
+                    data-decision="Approved"
+                >
+                    <span class="review-button-icon">✓</span>
+                    Approve Request
+                </button>
+            </div>
+        </div>
+    `;
+}
+
+// ==========================================
+// 15. HANDLE REQUISITION REVIEW
+// ==========================================
+async function handleReviewRequisition(requisitionId, decision) {
+    const remarks =
+        getElement("reviewRemarks")?.value.trim() || "";
+
+    const actionText =
+        decision === "Approved" ? "approve" : "reject";
+
+    const confirmed = window.confirm(
+        `Are you sure you want to ${actionText} this requisition?`
+    );
+
+    if (!confirmed) return;
+
+    const footer = getElement("drawerFooter");
+    const buttons = footer?.querySelectorAll("button") || [];
+
+    buttons.forEach(button => {
+        button.disabled = true;
+    });
+
+    try {
+        // 1. Approve or reject the requisition.
+        // Stock reservation is now handled inside this RPC
+        // when the decision is Approved.
+        const { error: reviewError } = await supabase.rpc(
+            "review_requisition",
+            {
+                p_requisition_id: String(requisitionId),
+                p_decision: decision,
+                p_remarks: remarks || null
+            }
+        );
+
+        if (reviewError) throw reviewError;
+
+        // 2. Refresh requisitions and details
+        await loadRequisitions();
+        await viewRequisitionDetails(requisitionId);
+
+        showMessage(
+            decision === "Approved"
+                ? "Requisition approved and stock reserved successfully."
+                : "Requisition successfully rejected."
+        );
+
+    } catch (error) {
+        console.error("Requisition review error:", error);
+
+        showMessage(
+            error.message ||
+            "Unable to process requisition. Please try again."
+        );
+
+        buttons.forEach(button => {
+            button.disabled = false;
+        });
+    }
+}
+
+
+// ==========================================
+// 16. VIEW REQUISITION DETAILS
+// ==========================================
+
+async function viewRequisitionDetails(requisitionId) {
+    const record = requisitionRecords.find(
+        item => String(item.requisition_id) === String(requisitionId)
+    );
+
+    if (!record) {
+        showMessage("Requisition record not found.");
+        return;
+    }
+
+    const drawer = getElement("detailDrawer");
+    const drawerBody = getElement("drawerBody");
+
+    if (!drawer || !drawerBody) return;
+
+    const requester = getRequester(record.requested_by);
+
+    drawer.classList.remove("hidden");
+
+    if (getElement("drawerId")) {
+        getElement("drawerId").textContent =
+            record.requisition_number || "Requisition Details";
+    }
+
+    drawerBody.innerHTML = `
+        <div class="drawer-loading">
+            <span class="drawer-loading-dot"></span>
+            Loading requisition details...
+        </div>
+    `;
+
+    try {
+        const { data, error } = await supabase
+            .from("requisition_items")
+            .select("*")
+            .eq("requisition_id", record.requisition_id);
+
+        if (error) throw error;
+
+        const items = data || [];
+
+        const itemDetails = items.map(item => {
+            const inventoryItem = inventoryItems.find(
+                inventory =>
+                    String(inventory.item_id) === String(item.item_id)
+            );
+
+            return {
+                ...item,
+                item_name: inventoryItem?.item_name || "Unknown Item",
+                unit: inventoryItem?.unit || ""
+            };
+        });
+
+        const status = record.status || "Pending";
+        const statusClass = getStatusClass(status);
+
+        const totalRequested = itemDetails.reduce(
+            (total, item) =>
+                total + Number(item.requested_quantity || 0),
+            0
+        );
+
+        const totalApproved = itemDetails.reduce(
+            (total, item) =>
+                total + Number(item.approved_quantity || 0),
+            0
+        );
+
+        const formatQuantity = value =>
+            Number(value || 0).toLocaleString("en-PH");
+
+        drawerBody.innerHTML = `
+
+            <!-- REQUISITION SUMMARY -->
+            <section class="drawer-summary-card">
+
+                <div class="drawer-summary-top">
+                    <div>
+                        <span class="drawer-section-kicker">
+                            REQUISITION RECORD
+                        </span>
+
+                        <h3>Request Overview</h3>
+                    </div>
+
+                    <span class="status-badge status-${escapeHTML(statusClass)}">
+                        ${escapeHTML(status)}
+                    </span>
+                </div>
+
+                <div class="drawer-summary-meta">
+                    <div class="drawer-summary-meta-item">
+                        <span>Request Date</span>
+                        <strong>${formatDate(record.request_date)}</strong>
+                    </div>
+
+                    <div class="drawer-summary-meta-item">
+                        <span>Request Type</span>
+                        <strong>
+                            ${record.is_bulk ? "Bulk Requisition" : "Regular Requisition"}
+                        </strong>
+                    </div>
+                </div>
+
+            </section>
+
+
+            <!-- REQUESTER INFORMATION -->
+            <section class="drawer-section">
+
+                <div class="drawer-section-heading">
+                    <span class="drawer-section-icon">01</span>
+
+                    <div>
+                        <h3>Requester Information</h3>
+                        <p>Details of the person who submitted this request.</p>
+                    </div>
+                </div>
+
+                <div class="drawer-info-grid">
+
+                    <div class="drawer-info-card">
+                        <span>Requester</span>
+                        <strong>
+                            ${escapeHTML(getFullName(requester))}
+                        </strong>
+                    </div>
+
+                    <div class="drawer-info-card">
+                        <span>Department</span>
+                        <strong>
+                            ${escapeHTML(requester?.department || "N/A")}
+                        </strong>
+                    </div>
+
+                </div>
+
+            </section>
+
+
+            <!-- PURPOSE -->
+            <section class="drawer-section">
+
+                <div class="drawer-section-heading">
+                    <span class="drawer-section-icon">02</span>
+
+                    <div>
+                        <h3>Purpose of Request</h3>
+                        <p>Reason provided for requesting these supplies.</p>
+                    </div>
+                </div>
+
+                <div class="drawer-purpose-card">
+                    <span class="drawer-purpose-mark">“</span>
+
+                    <p>
+                        ${escapeHTML(record.purpose || "No purpose provided.")}
+                    </p>
+                </div>
+
+            </section>
+
+
+            <!-- REQUESTED ITEMS -->
+            <section class="drawer-section">
+
+                <div class="drawer-section-heading drawer-items-section-heading">
+                    <span class="drawer-section-icon">03</span>
+
+                    <div>
+                        <h3>Requested Items</h3>
+                        <p>
+                            ${itemDetails.length}
+                            ${itemDetails.length === 1 ? "item" : "items"} included in this request.
+                        </p>
+                    </div>
+                </div>
+
+                <div class="drawer-item-summary">
+
+                    <div>
+                        <span>Total Requested</span>
+                        <strong>${formatQuantity(totalRequested)}</strong>
+                    </div>
+
+                    <div>
+                        <span>Total Approved</span>
+                        <strong>${formatQuantity(totalApproved)}</strong>
+                    </div>
+
+                </div>
+
+                <div class="drawer-items-list">
+
+                    ${
+                        itemDetails.length === 0
+                            ? `
+                                <div class="drawer-no-items">
+                                    No requested items found.
+                                </div>
+                            `
+                            : itemDetails.map((item, index) => {
+                                const requested = Number(item.requested_quantity || 0);
+                                const approved = Number(item.approved_quantity || 0);
+                                const available = Number(item.available_quantity || 0);
+                                const shortage = Number(item.shortage_quantity || 0);
+
+                                return `
+                                    <article class="drawer-item-card">
+
+                                        <div class="drawer-item-card-header">
+                                            <div class="drawer-item-number">
+                                                ITEM ${String(index + 1).padStart(2, "0")}
+                                            </div>
+
+                                            <span class="drawer-item-stock-tag ${
+                                                shortage > 0
+                                                    ? "has-shortage"
+                                                    : "stock-sufficient"
+                                            }">
+                                                ${
+                                                    shortage > 0
+                                                        ? "Shortage"
+                                                        : "Sufficient"
+                                                }
+                                            </span>
+                                        </div>
+
+                                        <h4>
+                                            ${escapeHTML(item.item_name)}
+                                        </h4>
+
+                                        <p class="drawer-item-unit">
+                                            Unit: ${escapeHTML(item.unit || "N/A")}
+                                        </p>
+
+                                        <div class="drawer-item-quantities">
+
+                                            <div>
+                                                <span>Requested</span>
+                                                <strong>${formatQuantity(requested)}</strong>
+                                            </div>
+
+                                            <div>
+                                                <span>Approved</span>
+                                                <strong>${formatQuantity(approved)}</strong>
+                                            </div>
+
+                                            <div>
+                                                <span>Available</span>
+                                                <strong>${formatQuantity(available)}</strong>
+                                            </div>
+
+                                            <div class="${shortage > 0 ? "quantity-shortage" : ""}">
+                                                <span>Shortage</span>
+                                                <strong>${formatQuantity(shortage)}</strong>
+                                            </div>
+
+                                        </div>
+
+                                    </article>
+                                `;
+                            }).join("")
+                    }
+
+                </div>
+
+            </section>
+
+
+            <!-- REMARKS -->
+            <section class="drawer-section">
+
+                <div class="drawer-section-heading">
+                    <span class="drawer-section-icon">04</span>
+
+                    <div>
+                        <h3>Remarks</h3>
+                        <p>Additional notes about this requisition.</p>
+                    </div>
+                </div>
+
+                <div class="drawer-remarks-card">
+                    ${
+                        record.remarks
+                            ? escapeHTML(record.remarks)
+                            : "No remarks have been added to this requisition."
+                    }
+                </div>
+
+            </section>
+
+        `;
+
+        // Preserve existing role and status-based actions.
+        renderReviewActions(record);
+
+    } catch (error) {
+        console.error("Requisition detail loading error:", error);
+
+        drawerBody.innerHTML = `
+            <div class="drawer-error-state">
+                <strong>Unable to load requisition details.</strong>
+                <p>Please refresh the page and try again.</p>
+            </div>
+        `;
+    }
+}
+
+
+// ==========================================
+// 17. LOGOUT
+// ==========================================
+
+async function logout() {
+    const { error } = await supabase.auth.signOut();
+
+    if (error) {
+        console.error("Logout error:", error);
+        showMessage("Unable to log out. Please try again.");
+        return;
+    }
+
+    window.location.href = "../index.html";
+}
+
+// ==========================================
+// 18. EVENT LISTENERS
+// ==========================================
+
+function setupEventListeners() {
+
+    getElement("newRequisitionBtn")?.addEventListener(
+        "click",
+        openRequisitionModal
+    );
+
+    getElement("closeRequisitionModal")?.addEventListener(
+        "click",
+        closeRequisitionModal
+    );
+
+    getElement("cancelRequisition")?.addEventListener(
+        "click",
+        closeRequisitionModal
+    );
+
+    getElement("addRequisitionItem")?.addEventListener(
+        "click",
+        addRequisitionItemRow
+    );
+
+    getElement("requisitionForm")?.addEventListener(
+        "submit",
+        handleRequisitionSubmission
+    );
+
+    // CLOSE REQUISITION DETAILS DRAWER
+    getElement("detailDrawer")?.addEventListener("click", event => {
+
+        if (
+            event.target.closest("#closeDrawerBtn") ||
+            event.target.closest("#closeDetailDrawer")
+        ) {
+            closeDetailDrawer();
+        }
+
+    });
+    // ==========================================
+    // APPROVE / REJECT / EDIT / CANCEL BUTTONS
+    // ==========================================
+
+    getElement("drawerFooter")?.addEventListener(
+        "click",
+        event => {
+
+            // EDIT REQUISITION
+            const editButton = event.target.closest(
+                ".edit-requisition-btn"
+            );
+
+            if (editButton) {
+                const requisitionId = editButton.dataset.requisitionId;
+
+                openEditRequisitionModal(requisitionId);
+                return;
+            }
+
+            // CANCEL REQUISITION
+            const cancelButton = event.target.closest(
+                ".cancel-requisition-btn"
+            );
+
+            if (cancelButton) {
+                const requisitionId = cancelButton.dataset.requisitionId;
+
+                handleCancelRequisition(requisitionId);
+                return;
+            }
+
+            // APPROVE / REJECT REQUISITION
+            const reviewButton = event.target.closest(
+                ".approve-requisition-btn, .reject-requisition-btn"
+            );
+
+            if (!reviewButton) return;
+
+            const requisitionId = reviewButton.dataset.reviewId;
+            const decision = reviewButton.dataset.decision;
+
+            handleReviewRequisition(requisitionId, decision);
+        }
+    );
+
+    getElement("logoutBtn")?.addEventListener(
+        "click",
+        logout
+    );
+
+    // SEARCH, STATUS, AND DATE FILTERS
+    ["searchInput", "statusFilter", "dateFilter"].forEach(id => {
+
+        getElement(id)?.addEventListener("input", () => {
+            currentPage = 1;
+            displayRequisitionRecords();
+        });
+
+        getElement(id)?.addEventListener("change", () => {
+            currentPage = 1;
+            displayRequisitionRecords();
+        });
+    });
+
+    // PAGINATION
+    getElement("previousPageBtn")?.addEventListener(
+        "click",
+        previousPage
+    );
+
+    getElement("nextPageBtn")?.addEventListener(
+        "click",
+        nextPage
+    );
+
+    // VIEW REQUISITION DETAILS
+    getElement("requisitionTableBody")?.addEventListener(
+        "click",
+        event => {
+            const button = event.target.closest(
+                ".view-requisition-btn"
+            );
+
+            if (!button) return;
+
+            viewRequisitionDetails(button.dataset.viewId);
+        }
+    );
+}
+
+// ==========================================
+// 19. START THE PAGE
+// ==========================================
+
+setupEventListeners();
+initializePage();

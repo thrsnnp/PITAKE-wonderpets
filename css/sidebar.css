@@ -271,3 +271,45 @@
   background-color: rgba(255, 255, 255, 0.07);
   color: #ffffff;
 }
+
+/* Short-screen sidebar adjustment */
+@media (max-height: 650px) {
+
+  .brand-header {
+    height: 82px;
+  }
+
+  .sidebar-nav {
+    padding: 16px 16px;
+  }
+
+  .nav-section-label {
+    margin-bottom: 10px;
+  }
+
+  .nav-list {
+    gap: 4px;
+  }
+
+  .nav-item {
+    padding: 9px 16px;
+  }
+
+  .stock-health-card {
+    display: block;
+    margin: 10px 16px;
+    padding: 12px 14px;
+  }
+
+  .stock-health-value {
+    font-size: 16px;
+  }
+
+  .sidebar-footer {
+    padding: 10px 16px;
+  }
+
+  .footer-btn {
+    padding: 9px 16px;
+  }
+}
