@@ -473,7 +473,7 @@
    <article><span>Completed</span><strong id="returnCompleted">—</strong></article>
   </div>
   <div class="report-filters">
-   <button type="button" class="delivery-primary-btn" id="newSupplierReturn">+ Create Return</button>
+   <button type="button" class="delivery-primary-btn" id="newSupplierReturn" hidden>+ Create Return</button>
    <button type="button" class="delivery-primary-btn" id="refreshSupplierReturns">Refresh</button>
    <label>Status <select id="supplierReturnStatusFilter"><option value="">All statuses</option><option>Pending</option><option>Returned</option><option>Awaiting Replacement</option><option>Completed</option></select></label>
   </div>
@@ -489,9 +489,9 @@
    <p id="returnAvailableInfo" class="goods-receipt-note"></p>
    <label for="returnQuantity">Quantity to return</label><input id="returnQuantity" type="number" min="1" step="1" required>
    <label for="returnReason">Return reason</label><select id="returnReason" required><option value="Damaged">Damaged</option><option value="Defective">Defective</option><option value="Wrong Item">Wrong Item</option><option value="Other">Other</option></select>
-   <label for="returnRemarks">Remarks (optional)</label><textarea id="returnRemarks" rows="3"></textarea>
+   <label for="returnRemarks">Remarks (optional)</label><textarea id="returnRemarks" rows="3" placeholder="Enter additional return details…"></textarea>
    <p id="returnFormMessage" role="status" aria-live="polite"></p>
-  </div><div class="goods-receipt-footer"><button type="button" id="cancelSupplierReturn">Cancel</button><button type="submit" id="submitSupplierReturn">Create Return</button></div></form>
+  </div><div class="goods-receipt-footer"><button type="button" id="cancelSupplierReturn">Cancel</button><button type="submit" id="submitSupplierReturn" disabled>Create Return</button></div></form>
  </div>
 </div>
 
@@ -882,6 +882,12 @@
     </div>
 </div>
 
+<dialog id="pitakeDeliveryMessage" class="pitake-message-dialog" aria-labelledby="pitakeMessageTitle" aria-describedby="pitakeMessageText">
+ <form method="dialog">
+  <div class="pitake-message-content"><span class="supplier-po-eyebrow">PITAKE / DELIVERY</span><h2 id="pitakeMessageTitle" class="font-display">Delivery notification</h2><p id="pitakeMessageText"></p></div>
+  <div class="pitake-message-footer"><button id="pitakeMessageCancel" value="cancel" class="delivery-secondary-btn" formnovalidate>Cancel</button><button id="pitakeMessageOK" value="ok" class="delivery-primary-btn" autofocus>OK</button></div>
+ </form>
+</dialog>
 <!-- PAGE SCRIPTS -->
 <script type="module" src="../js/delivery.js"></script>
 <script type="module" src="../js/sidebar.js"></script>

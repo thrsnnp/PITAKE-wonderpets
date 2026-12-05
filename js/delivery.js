@@ -2,6 +2,7 @@
 import { supabase } from "./supabaseClient.js";
 
 let canCreateEventDelivery = false;
+let canManageSupplierReturns = false;
 document.addEventListener("DOMContentLoaded", () => {
   const $ = id => document.getElementById(id);
   const today = () => { const d = new Date(); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
@@ -252,7 +253,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function renderActions(delivery) {
     const footer = $("deliveryActionFooter");
-    footer.replaceChildren(make("p", "Preparation, release and return actions are not enabled yet."));
+    footer.replaceChildren(make("p", "Inventory workflow actions are currently unavailable. This record is view only.", "delivery-workflow-note"));
   }
   async function loadInventory() {
     itemCatalog = await fetchReportPages("items", "item_id,item_name,current_stock,reserved_stock,unit,category_id", q => q.eq("is_active",true).order("item_id"));
@@ -314,16 +315,16 @@ document.addEventListener("DOMContentLoaded", () => {
     event.preventDefault(); if(!canCreateEventDelivery)return;
     const form=event.currentTarget, submit=form.querySelector('[type="submit"]'); if(submit.disabled)return;
     const items=[...$("deliveryItemRows").children].map(row=>({item_id:Number(row.querySelector(".event-selected-item").value),quantity_requested:Number(row.querySelector('input[type="number"]').value)}));
-    if(!items.length||items.some(i=>!i.item_id||!Number.isSafeInteger(i.quantity_requested)||i.quantity_requested<1)){alert("Select valid items and quantities.");return;}
-    if(new Set(items.map(i=>i.item_id)).size!==items.length){alert("Select each inventory item only once.");return;}
+    if(!items.length||items.some(i=>!i.item_id||!Number.isSafeInteger(i.quantity_requested)||i.quantity_requested<1)){deliveryMessage("Select valid items and quantities.");return;}
+    if(new Set(items.map(i=>i.item_id)).size!==items.length){deliveryMessage("Select each inventory item only once.");return;}
     submit.disabled=true;
     try {
       const {data,error}=await supabase.rpc("create_event_delivery_request",{p_event_name:$("deliveryEventName").value.trim(),p_event_date:$("deliveryEventDate").value,p_venue:$("deliveryVenue").value.trim(),p_client_name:$("deliveryClientName").value.trim(),p_items:items,p_remarks:$("deliveryRemarks").value.trim()||null});
       if(error)throw error;
       close("createDeliveryModal");
-      alert(`Request ${data.delivery_number} saved.`+(data.has_shortage?"\nShortages:\n"+data.shortages.map(i=>`${i.item_name}: ${i.shortage}`).join("\n"):""));
+      deliveryMessage(`Request ${data.delivery_number} saved.`+(data.has_shortage?"\nShortages:\n"+data.shortages.map(i=>`${i.item_name}: ${i.shortage}`).join("\n"):""));
       try {await loadDeliveries();} catch(error){showLoadError(error);}
-    } catch(error){alert("Unable to confirm request creation: "+error.message+". Check the delivery list before retrying.");}
+    } catch(error){deliveryMessage("Unable to confirm request creation: "+error.message+". Check the delivery list before retrying.");}
     finally {submit.disabled=false;}
   }
   async function loadProfile() {
@@ -355,6 +356,8 @@ document.addEventListener("DOMContentLoaded", () => {
         name: name || user.email || "User"
       };
 
+      canManageSupplierReturns = profile?.is_active === true && profile.role === "Admin";
+      if (document.getElementById("newSupplierReturn")) document.getElementById("newSupplierReturn").hidden = !canManageSupplierReturns;
       canCreateEventDelivery = profile?.is_active === true && (profile.role === "Admin" || (profile.role === "Department Staff" && profile.department === "Operational"));
       $("createDeliveryBtn").hidden = !canCreateEventDelivery || $("eventDeliveriesSection").hidden;
       $("userName").textContent = currentUser.name;
@@ -374,7 +377,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if(!canCreateEventDelivery)return;
     const button=$("createDeliveryBtn"); button.disabled=true;
     try { await loadInventory(); $("createDeliveryForm").reset(); $("deliveryEventDate").value=today(); $("deliveryItemRows").replaceChildren(); addItemRow(); open("createDeliveryModal"); }
-    catch(error){alert("Unable to load inventory: "+error.message);}
+    catch(error){deliveryMessage("Unable to load inventory: "+error.message);}
     finally{button.disabled=false;}
   });
   $("addDeliveryItemBtn").addEventListener("click",addItemRow);
@@ -1268,7 +1271,7 @@ document.addEventListener("DOMContentLoaded", () => {
             "#goodsReceiptItemRows .receiving-item-card"
         )];
         if (!rows.length) {
-            alert("Products are still loading or none were found.");
+            deliveryMessage("Products are still loading or none were found.");
             return;
         }
 
@@ -1279,7 +1282,7 @@ document.addEventListener("DOMContentLoaded", () => {
             const quantity = Number(value);
             if (value === "" || !Number.isSafeInteger(quantity) ||
                 quantity < 0 || quantity > Number(input.max)) {
-                alert("Enter a valid quantity for each product.");
+                deliveryMessage("Enter a valid quantity for each product.");
                 input?.focus();
                 return;
             }
@@ -1291,7 +1294,7 @@ document.addEventListener("DOMContentLoaded", () => {
             }
         }
         if (!items.length) {
-            alert("Enter a quantity greater than zero for at least one product.");
+            deliveryMessage("Enter a quantity greater than zero for at least one product.");
             return;
         }
 
@@ -1322,10 +1325,10 @@ document.addEventListener("DOMContentLoaded", () => {
             document.getElementById("supplierPODetailsOverlay").hidden = true;
             selectedReceivingPO = null;
             await loadSupplierPurchaseOrders();
-            alert(`Goods receipt GR-${String(receiptId).padStart(6, "0")} created. Inspect the goods before stock is added.`);
+            deliveryMessage(`Goods receipt GR-${String(receiptId).padStart(6, "0")} created. Inspect the goods before stock is added.`);
         } catch (error) {
             console.error("Goods receipt creation failed:", error);
-            alert(error.message || "Unable to create goods receipt.");
+            deliveryMessage(error.message || "Unable to create goods receipt.");
         } finally {
             submitButton.disabled = false;
             submitButton.textContent = "Create Goods Receipt";
@@ -1373,7 +1376,7 @@ function openGoodsInspectionModal(receipt) {
     document.getElementById("goodsInspectionReceipt").textContent = receipt.receipt_number;
     const container = document.getElementById("goodsInspectionItemRows");
     if (!container) {
-        alert("Missing goodsInspectionItemRows in delivery.html.");
+        deliveryMessage("Missing goodsInspectionItemRows in delivery.html.");
         return;
     }
     container.replaceChildren();
@@ -1556,11 +1559,11 @@ inspectionForm?.addEventListener("submit", async event => {
         if (!Number.isSafeInteger(accepted) || !Number.isSafeInteger(rejected) ||
             acceptedInput.value.trim() === "" || rejectedInput.value.trim() === "" ||
             accepted < 0 || rejected < 0 || accepted + rejected !== received) {
-            alert("Accepted and rejected quantities must total the received quantity for every product.");
+            deliveryMessage("Accepted and rejected quantities must total the received quantity for every product.");
             return;
         }
         if (rejected > 0 && !reason) {
-            alert("Enter a rejection reason for every rejected product.");
+            deliveryMessage("Enter a rejection reason for every rejected product.");
             return;
         }
         items.push({
@@ -1582,10 +1585,10 @@ inspectionForm?.addEventListener("submit", async event => {
         if (error) throw error;
         closeGoodsInspectionModal();
         await loadSupplierPurchaseOrders();
-        alert("Inspection finalized. Accepted quantities were added to inventory. Incomplete deliveries remain marked Lacking.");
+        deliveryMessage("Inspection finalized. Accepted quantities were added to inventory. Incomplete deliveries remain marked Lacking.");
     } catch (error) {
         console.error("Unable to finalize inspection:", error);
-        alert(error.message || "Unable to finalize inspection.");
+        deliveryMessage(error.message || "Unable to finalize inspection.");
     } finally {
         submitButton.disabled = false;
         submitButton.textContent = "Finalize Inspection";
@@ -1773,20 +1776,26 @@ function renderSupplierReturns() {
         for (const v of values) { const td=document.createElement('td');td.textContent=String(v ?? '—');tr.append(td); }
         const action=document.createElement('td');
         const next = {'Pending':'Returned','Returned':'Awaiting Replacement','Awaiting Replacement':'Completed'}[r.status];
-        if(next){const btn=document.createElement('button');btn.type='button';btn.className='delivery-secondary-btn';btn.textContent=`Mark ${next}`;
+        if(next && canManageSupplierReturns){const btn=document.createElement('button');btn.type='button';btn.className='delivery-secondary-btn';btn.textContent=`Mark ${next}`;
           btn.addEventListener('click',async()=>{
-            if(!confirm(`Change ${r.return_number} from ${r.status} to ${next}? This tracks return progress only; it does not receive replacement stock.`))return;
+            if(!await deliveryConfirm(`Change ${r.return_number} from ${r.status} to ${next}? This tracks return progress only; it does not receive replacement stock.`))return;
             btn.disabled=true;
             const {error}=await supabase.rpc('advance_supplier_return',{p_return_id:r.return_id,p_next_status:next});
-            if(error){alert(error.message);btn.disabled=false;}else await loadSupplierReturns();
+            if(error){deliveryMessage(error.message);btn.disabled=false;}else await loadSupplierReturns();
           });action.append(btn);
-        }else action.textContent='Closed';
+        }else action.textContent=next?'View only':'Closed';
         tr.append(action);rows.append(tr);
     }
 }
 async function openSupplierReturnForm() {
     const modal=srEl('supplierReturnModal');
     const msg=srEl('returnFormMessage');
+    if(!canManageSupplierReturns)return;
+    srRejected=[];
+    srEl('supplierReturnForm').reset();
+    srEl('returnRejectedItem').replaceChildren(new Option('Loading rejected items…',''));
+    srEl('submitSupplierReturn').disabled=true;
+    updateSupplierReturnQuantity();
     modal.hidden=false;
     msg.textContent='Loading eligible rejected items...';
     try {
@@ -1800,6 +1809,7 @@ async function openSupplierReturnForm() {
         for(const r of existing||[])totals.set(String(r.receipt_item_id),(totals.get(String(r.receipt_item_id))||0)+Number(r.quantity_returned));
         srRejected=(data||[]).map(r=>({...r, available:Math.max(0,Number(r.quantity_rejected)- (totals.get(String(r.receipt_item_id))||0))})).filter(r=>r.available>0);
         const sel=srEl('returnRejectedItem');sel.replaceChildren();
+        if(!srRejected.length)sel.add(new Option('No eligible rejected items',''));
         for(const r of srRejected)sel.add(new Option(`Receipt ${r.receipt_id} — ${r.purchase_order_items?.items?.item_name || 'Product'} (${r.available} available)`,String(r.receipt_item_id)));
         updateSupplierReturnQuantity();
         msg.textContent=srRejected.length?'Select an inspected rejected item.':'No unreturned rejected items available.';
@@ -1809,7 +1819,11 @@ async function openSupplierReturnForm() {
 function updateSupplierReturnQuantity(){
  const r=srRejected.find(x=>String(x.receipt_item_id)===srEl('returnRejectedItem')?.value);
  const input=srEl('returnQuantity');
- if(input){input.max=r?.available||0;input.value=r?String(r.available):'';}
+ if(input){input.max=r?.available||0;input.value=r?String(r.available):'';input.disabled=!r;}
+ srEl('returnRejectedItem').disabled=!srRejected.length;
+ srEl('returnReason').disabled=!r;
+ srEl('returnRemarks').disabled=!r;
+ srEl('submitSupplierReturn').disabled=!r;
  if(srEl('returnAvailableInfo'))srEl('returnAvailableInfo').textContent=r?`Available to return: ${r.available} rejected unit(s).`:'No eligible rejected item.';
 }
 document.addEventListener('DOMContentLoaded',()=>{
@@ -1822,6 +1836,7 @@ document.addEventListener('DOMContentLoaded',()=>{
  srEl('cancelSupplierReturn')?.addEventListener('click',close);
  srEl('supplierReturnForm')?.addEventListener('submit',async ev=>{
   ev.preventDefault();
+  if(!canManageSupplierReturns)return;
   const selected=srRejected.find(x=>String(x.receipt_item_id)===srEl('returnRejectedItem').value);
   const qty=Number(srEl('returnQuantity').value);
   const msg=srEl('returnFormMessage');
@@ -1830,7 +1845,28 @@ document.addEventListener('DOMContentLoaded',()=>{
   try{
    const {error}=await supabase.rpc('create_supplier_return',{p_receipt_item_id:selected.receipt_item_id,p_quantity:qty,p_reason:srEl('returnReason').value,p_remarks:srEl('returnRemarks').value.trim()||null});
    if(error)throw error;
-   close();srEl('supplierReturnForm').reset();await loadSupplierReturns();
+   close();srEl('supplierReturnForm').reset();await loadSupplierReturns();deliveryMessage('Supplier return created successfully.');
   }catch(e){msg.textContent=`Unable to create return: ${e.message}`;}finally{btn.disabled=false;}
  });
 });
+
+// Shared themed dialogs for Delivery. Native dialog provides focus containment.
+let deliveryDialogQueue = Promise.resolve();
+function showDeliveryDialog(message, confirmation = false) {
+  const task = () => new Promise(resolve => {
+    const dialog = document.getElementById('pitakeDeliveryMessage');
+    const cancel = document.getElementById('pitakeMessageCancel');
+    document.getElementById('pitakeMessageTitle').textContent = confirmation ? 'Confirm action' : 'Delivery notification';
+    document.getElementById('pitakeMessageText').textContent = String(message);
+    cancel.hidden = !confirmation;
+    document.getElementById('pitakeMessageOK').textContent = confirmation ? 'Confirm' : 'OK';
+    dialog.returnValue = '';
+    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok'), {once:true});
+    dialog.showModal();
+  });
+  const result = deliveryDialogQueue.then(task);
+  deliveryDialogQueue = result.catch(console.error);
+  return result;
+}
+function deliveryMessage(message) { return showDeliveryDialog(message); }
+function deliveryConfirm(message) { return showDeliveryDialog(message, true); }
