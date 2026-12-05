@@ -2,21 +2,40 @@
 import { supabase } from "./supabaseClient.js";
 
 let inventoryItems = [];
-let currentUserRole = null;
+let equipmentAssets = [];
+let costumeDetails = [];
 
 let pendingStatusItemId = null;
 let pendingStatusValue = null;
 
 let currentInventoryPage = 1;
 const inventoryItemsPerPage = 10;
+
+let currentInventoryCategory = "";
+let equipmentAssetMode = "view";
 /* ========================================
    PITAKE INVENTORY MANAGEMENT
 ======================================== */
+let currentUserRole = null;
+function canManageInventory() {
+    return currentUserRole === "Admin";
+}
+
+function requireInventoryAdmin() {
+    if (!canManageInventory()) {
+        alert("You do not have permission to modify inventory.");
+        return false;
+    }
+
+    return true;
+}
 
 document.addEventListener("DOMContentLoaded", async () => {
     console.log("Inventory module loaded.");
 
     await loadLoggedInUserProfile();
+
+    applyInventoryPermissions();
 
     await loadCategories();
     await loadInventory();
@@ -45,6 +64,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     if (openAddItemBtn && addItemModal) {
         openAddItemBtn.addEventListener("click", () => {
+            if (!requireInventoryAdmin()) return;
+
             addItemModal.classList.remove("hidden");
         });
     }
@@ -95,54 +116,166 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
     });
     
+    
+    /* ========================================
+    ADD ITEM CATEGORY FIELD TOGGLE
+    ======================================== */
+
+    const addItemCategory = document.getElementById("addItemCategory");
+    const addItemUnit = document.querySelector(
+        '#addItemForm select[name="unit"]'
+    );
+
+    let previousUnit = addItemUnit.value;
+
+    const equipmentFields = document.getElementById("equipmentFields");
+    const costumeFields = document.getElementById("costumeFields");
+
+    const costumeSize = document.getElementById("costumeSize");
+    const costumeColor = document.getElementById("costumeColor");
+    const rentalPrice = document.getElementById("rentalPrice");
+
+    function updateAddItemCategoryFields() {
+        const selectedCategory =
+            addItemCategory.selectedOptions[0]?.textContent.trim();
+
+        const isEquipment = selectedCategory === "Equipment";
+        const isCostume = selectedCategory === "Rental Costumes";
+
+        if (isCostume) {
+            previousUnit = addItemUnit.value;
+            addItemUnit.value = "pieces";
+        } else if (addItemUnit.value === "pieces") {
+            addItemUnit.value = "units";
+        }
+
+        equipmentFields.hidden = !isEquipment;
+        costumeFields.hidden = !isCostume;
+
+        // Costume fields are required only for Rental Costumes
+        costumeSize.required = isCostume;
+        costumeColor.required = isCostume;
+        rentalPrice.required = isCostume;
+    }
+
+    if (addItemCategory) {
+        addItemCategory.addEventListener(
+            "change",
+            updateAddItemCategoryFields
+        );
+    }
+
     const addItemForm = document.getElementById("addItemForm");
 
     if (addItemForm) {
         addItemForm.addEventListener("submit", async (event) => {
             event.preventDefault();
 
+            // Admin-only frontend protection
+            if (currentUserRole !== "Admin") {
+                alert("Only Admin users can add inventory items.");
+                return;
+            }
+
             const formData = new FormData(addItemForm);
 
-            const newItem = {
-                item_name: formData.get("name").trim(),
-                category_id: Number(formData.get("category")),
-                unit: formData.get("unit"),
-                unit_cost: Number(formData.get("unit_cost")),
-                current_stock: Number(formData.get("quantity")),
-                minimum_stock: Number(formData.get("minimum")),
-                description: formData.get("description").trim()
-            };
+            const categorySelect = document.getElementById("addItemCategory");
+            const categoryName = categorySelect
+                ?.selectedOptions[0]?.textContent.trim();
 
+            const quantity = Number(formData.get("quantity"));
+            const unitCost = Number(formData.get("unit_cost"));
+            const minimumStock = Number(formData.get("minimum"));
+
+            const itemName = formData.get("name")?.trim();
+            const description = formData.get("description")?.trim() || "";
+
+            // Validate common fields
             if (
-                !newItem.item_name ||
-                !newItem.category_id ||
-                newItem.current_stock < 0 ||
-                newItem.minimum_stock < 0 ||
-                newItem.unit_cost < 0
+                !itemName ||
+                !formData.get("category") ||
+                !formData.get("unit") ||
+                !Number.isInteger(quantity) ||
+                !Number.isInteger(minimumStock) ||
+                quantity < 0 ||
+                minimumStock < 0 ||
+                !Number.isFinite(unitCost) ||
+                unitCost < 0
             ) {
                 alert("Please check your item details.");
                 return;
             }
 
-            const { error } = await supabase
-                .from("items")
-                .insert([newItem]);
+            // Additional fields for Rental Costumes
+            const costumeSize = formData.get("costume_size")?.trim() || null;
+            const costumeColor = formData.get("costume_color")?.trim() || null;
+            const rentalPriceValue = formData.get("rental_price");
 
-            if (error) {
-                console.error("Error adding item:", error.message);
-                alert("Failed to add item: " + error.message);
-                return;
+            const rentalPrice = rentalPriceValue !== null &&
+                rentalPriceValue !== ""
+                ? Number(rentalPriceValue)
+                : null;
+
+            if (categoryName === "Rental Costumes") {
+                if (
+                    !costumeSize ||
+                    !costumeColor ||
+                    rentalPrice === null ||
+                    !Number.isFinite(rentalPrice) ||
+                    rentalPrice < 0
+                ) {
+                    alert("Please provide the costume size, color, and a valid rental price.");
+                    return;
+                }
             }
 
-            alert("Inventory item added successfully!");
+            const submitButton = addItemForm.querySelector(
+                'button[type="submit"]'
+            );
 
-            addItemForm.reset();
-            addItemModal.classList.add("hidden");
+            submitButton.disabled = true;
+            submitButton.textContent = "Saving...";
 
-            await loadInventory();
-            await loadInventoryStats();
+            try {
+                const { data, error } = await supabase.rpc(
+                    "admin_create_inventory_item",
+                    {
+                        p_category_id: Number(formData.get("category")),
+                        p_item_name: itemName,
+                        p_unit: formData.get("unit"),
+                        p_unit_cost: unitCost,
+                        p_current_stock: quantity,
+                        p_minimum_stock: minimumStock,
+                        p_description: description,
+                        p_costume_size: costumeSize,
+                        p_costume_color: costumeColor,
+                        p_rental_price: rentalPrice
+                    }
+                );
+
+                if (error) throw error;
+
+                alert(
+                    `Inventory item added successfully!\nItem ID: ${data}`
+                );
+
+                addItemForm.reset();
+                addItemModal.classList.add("hidden");
+
+                await loadInventory();
+                await loadInventoryStats();
+
+            } catch (error) {
+                console.error("Error adding inventory item:", error);
+                alert("Failed to add item: " + error.message);
+
+            } finally {
+                submitButton.disabled = false;
+                submitButton.textContent = "Add Item";
+            }
         });
     }
+
 
     /* ========================================
     EDIT INVENTORY ITEM
@@ -153,7 +286,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     if (editItemForm) {
         editItemForm.addEventListener("submit", async (event) => {
-            event.preventDefault();
+        event.preventDefault();
+
+        if (!requireInventoryAdmin()) return;
 
             const formData = new FormData(editItemForm);
             const itemId = Number(formData.get("item_id"));
@@ -325,6 +460,84 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
     }
 
+
+// Rental Costume Item Actions
+const costumeTableBody = document.getElementById("costumeTableBody");
+
+if (costumeTableBody) {
+    costumeTableBody.addEventListener("click", async (event) => {
+
+        // View Item
+        const viewButton = event.target.closest(".view-item-btn");
+
+        if (viewButton) {
+            await openItemDetails(Number(viewButton.dataset.itemId));
+            return;
+        }
+
+        // Edit Item
+        const editButton = event.target.closest(".edit-item-btn");
+
+        if (editButton) {
+            openEditItem(Number(editButton.dataset.itemId));
+            return;
+        }
+
+        // Adjust Stock
+        const adjustButton = event.target.closest(".adjust-stock-btn");
+
+        if (adjustButton) {
+            openAdjustStock(Number(adjustButton.dataset.itemId));
+            return;
+        }
+
+        // Activate / Deactivate Item
+        const statusButton = event.target.closest(
+            ".toggle-item-status-btn"
+        );
+
+        if (statusButton) {
+            if (currentUserRole !== "Admin") {
+                alert("Only Admin users can change item status.");
+                return;
+            }
+
+            const itemId = Number(statusButton.dataset.itemId);
+
+            const item = inventoryItems.find(
+                item => Number(item.item_id) === itemId
+            );
+
+            if (!item) {
+                alert("Inventory item not found.");
+                return;
+            }
+
+            pendingStatusItemId = itemId;
+            pendingStatusValue = !item.is_active;
+
+            const modal = document.getElementById("confirmStatusModal");
+
+            document.getElementById("confirmStatusTitle").textContent =
+                pendingStatusValue ? "Activate Item" : "Deactivate Item";
+
+            document.getElementById("confirmStatusItemName").textContent =
+                item.item_name;
+
+            document.getElementById("confirmStatusMessage").textContent =
+                pendingStatusValue
+                    ? "Are you sure you want to activate this item?"
+                    : "Are you sure you want to deactivate this item?";
+
+            document.getElementById("proceedConfirmStatusBtn").textContent =
+                pendingStatusValue ? "Activate" : "Deactivate";
+
+            modal.classList.remove("hidden");
+        }
+    });
+}
+
+
     /* ========================================
     CONFIRM ACTIVATE / DEACTIVATE ITEM
     ======================================== */
@@ -466,6 +679,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         adjustStockForm.addEventListener("submit", async (event) => {
             event.preventDefault();
 
+            if (!requireInventoryAdmin()) return;
+
             const itemId = Number(
                 document.getElementById("adjustStockItemId").value
             );
@@ -525,6 +740,42 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
     }
 
+    document.getElementById("equipmentTableBody")?.addEventListener("click", (event) => {
+    const statusButton = event.target.closest(
+        ".toggle-item-status-btn[data-item-id]"
+    );
+    if (!statusButton) return;
+
+    if (currentUserRole !== "Admin") {
+        alert("Only Admin users can change item status.");
+        return;
+    }
+
+    const itemId = Number(statusButton.dataset.itemId);
+    const item = inventoryItems.find(inv => Number(inv.item_id) === itemId);
+
+    if (!item) {
+        alert("Inventory item not found.");
+        return;
+    }
+
+    pendingStatusItemId = itemId;
+    pendingStatusValue = !item.is_active;
+
+    const modal = document.getElementById("confirmStatusModal");
+    document.getElementById("confirmStatusTitle").textContent =
+        pendingStatusValue ? "Activate Item" : "Deactivate Item";
+    document.getElementById("confirmStatusItemName").textContent = item.item_name;
+    document.getElementById("confirmStatusMessage").textContent =
+        pendingStatusValue
+            ? "Are you sure you want to activate this item?"
+            : "Are you sure you want to deactivate this item?";
+    document.getElementById("proceedConfirmStatusBtn").textContent =
+        pendingStatusValue ? "Activate" : "Deactivate";
+
+    modal?.classList.remove("hidden");
+});
+
     // Inventory pagination
     const paginationButtons = document.getElementById("inventoryPaginationButtons");
 
@@ -544,8 +795,97 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
     }
 
+    // Equipment asset actions
+    document.getElementById("equipmentTableBody").addEventListener("click", (event) => {
+        const viewButton = event.target.closest(".view-asset-btn");
+        const editButton = event.target.closest(".edit-asset-btn");
+        const statusButton = event.target.closest(".update-asset-status-btn");
+
+        if (viewButton) {
+            const assetId = viewButton.dataset.id;
+            viewEquipmentAsset(assetId);
+        }
+
+        if (editButton) {
+            const assetId = editButton.dataset.id;
+            editEquipmentAsset(assetId);
+        }
+
+        if (statusButton) {
+            const assetId = statusButton.dataset.id;
+            updateEquipmentAssetStatus(assetId);
+        }
+    });
+
+    
+    // Equipment Asset Modal Controls
+    const equipmentAssetModal = document.getElementById("equipmentAssetModal");
+
+    document.getElementById("closeEquipmentAssetModalBtn")
+        .addEventListener("click", () => {
+            equipmentAssetModal.classList.add("hidden");
+        });
+
+    document.getElementById("cancelEquipmentAssetBtn")
+        .addEventListener("click", () => {
+            equipmentAssetModal.classList.add("hidden");
+        });
+
+        const equipmentAssetForm = document.getElementById("equipmentAssetForm");
+
+equipmentAssetForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+
+    if (equipmentAssetMode === "view") return;
+
+    if (currentUserRole !== "Admin") {
+        alert("Only administrators can update equipment assets.");
+        return;
+    }
+
+    const assetId = Number(
+        document.getElementById("equipmentAssetId").value
+    );
+
+    const condition = document.getElementById("equipmentAssetCondition").value;
+    const status = document.getElementById("equipmentAssetStatus").value;
+
+    const updatedAsset = equipmentAssetMode === "status"
+        ? { status }
+        : { condition, status };
+
+    const saveButton = document.getElementById("saveEquipmentAssetBtn");
+
+    saveButton.disabled = true;
+
+    const { error } = await supabase
+        .from("item_assets")
+        .update(updatedAsset)
+        .eq("asset_id", assetId);
+
+    saveButton.disabled = false;
+
+    if (error) {
+        console.error("Error updating equipment asset:", error.message);
+        alert("Failed to update equipment asset: " + error.message);
+        return;
+    }
+
+    alert("Equipment asset updated successfully!");
+
+    document.getElementById("equipmentAssetModal").classList.add("hidden");
+
+    await loadInventory();
+});
 
 });
+
+function applyInventoryPermissions() {
+    document.body.classList.toggle(
+        "inventory-read-only",
+        !canManageInventory()
+    );
+}
 
 /* ========================================
    LOAD LOGGED-IN USER PROFILE
@@ -652,7 +992,42 @@ async function loadInventory() {
 
     inventoryItems = data || [];
 
-    renderInventoryTable(inventoryItems);
+    // Load individual equipment assets
+    const { data: assetData, error: assetError } = await supabase
+        .from("item_assets")
+        .select(`
+            asset_id,
+            item_id,
+            asset_code,
+            condition,
+            status
+        `);
+
+    if (assetError) {
+        console.error("Error loading equipment assets:", assetError.message);
+        equipmentAssets = [];
+    } else {
+        equipmentAssets = assetData || [];
+    }
+
+    // Load rental costume details
+    const { data: costumeData, error: costumeError } = await supabase
+        .from("rental_costume_details")
+        .select(`
+            item_id,
+            size,
+            color,
+            rental_price
+        `);
+
+    if (costumeError) {
+        console.error("Error loading costume details:", costumeError.message);
+        costumeDetails = [];
+    } else {
+        costumeDetails = costumeData || [];
+    }
+
+    applyInventoryFilters();
 }
 
 /* Prevent database text from being interpreted as HTML */
@@ -759,9 +1134,521 @@ function applyInventoryFilters() {
         return matchesSearch && matchesCategory && matchesStatus;
     });
 
-    renderInventoryTable(filteredItems);
+    currentInventoryCategory = selectedCategory;
+    renderSelectedInventoryTable(filteredItems);
 }
 
+function renderSelectedInventoryTable(data) {
+    const generalTable = document.getElementById("generalInventoryTable");
+    const equipmentTable = document.getElementById("equipmentInventoryTable");
+    const costumeTable = document.getElementById("costumeInventoryTable");
+
+    // All Inventory or Consumable Supplies
+    if (
+        !currentInventoryCategory ||
+        currentInventoryCategory === "1"
+    ) {
+        generalTable.hidden = false;
+        equipmentTable.hidden = true;
+        costumeTable.hidden = true;
+
+        renderInventoryTable(data);
+        return;
+    }
+
+    // Equipment
+    if (currentInventoryCategory === "2") {
+        generalTable.hidden = true;
+        equipmentTable.hidden = false;
+        costumeTable.hidden = true;
+
+        renderEquipmentTable(data);
+        return;
+    }
+
+    // Rental Costumes
+    if (currentInventoryCategory === "3") {
+        generalTable.hidden = true;
+        equipmentTable.hidden = true;
+        costumeTable.hidden = false;
+
+        renderCostumeTable(data);
+    }
+}
+
+function renderEquipmentTable(data) {
+    const tableBody = document.getElementById("equipmentTableBody");
+    if (!tableBody) return;
+
+    const itemIds = data.map(item => String(item.item_id));
+
+    const filteredAssets = equipmentAssets.filter(asset =>
+        itemIds.includes(String(asset.item_id))
+    ).sort((a, b) => Number(a.asset_id) - Number(b.asset_id));
+
+    const paginatedAssets = paginateInventory(filteredAssets);
+
+    if (filteredAssets.length === 0) {
+        tableBody.innerHTML = `
+            <tr>
+                <td colspan="6" class="text-center">
+                    No equipment assets found.
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    tableBody.innerHTML = paginatedAssets.map(asset => {
+        const item = data.find(
+            inventoryItem =>
+                String(inventoryItem.item_id) === String(asset.item_id)
+        );
+
+        const isItemActive = item ? item.is_active !== false : true;
+        const statusText = asset.status || "Unknown";
+        const normalizedStatus = statusText.toLowerCase();
+
+        let statusClass = "inventory-status-maintenance";
+        if (normalizedStatus === "available" || normalizedStatus === "in stock") {
+            statusClass = "inventory-status-available";
+        } else if (normalizedStatus === "in use" || normalizedStatus === "rented") {
+            statusClass = "inventory-status-in-use";
+        } else if (normalizedStatus === "damaged" || normalizedStatus === "out of stock") {
+            statusClass = "inventory-status-out-of-stock";
+        }
+
+        return `
+            <tr class="${!isItemActive ? "row-inactive" : ""}">
+                <td class="cell-id">
+                    <div class="item-id-cell">
+                        <span>#${escapeHTML(asset.item_id)}</span>
+                        <button
+                            type="button"
+                            class="view-asset-btn view-item-btn"
+                            data-id="${escapeHTML(asset.asset_id)}"
+                            aria-label="View ${escapeHTML(asset.asset_code)}"
+                            title="View Asset"
+                        >
+                            <svg aria-hidden="true"
+                                width="15" height="15"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.7"
+                                stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/>
+                                <circle cx="12" cy="12" r="2.5"/>
+                            </svg>
+                        </button>
+                    </div>
+                </td>
+
+                <td>
+                    <div class="item-name-cell">
+                        <span class="item-box-icon">
+                            <svg aria-hidden="true"
+                                width="14" height="14"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.7"
+                                stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <path d="m3 7 9-4 9 4-9 4-9-4Z"/>
+                                <path d="m3 7 9 4 9-4v10l-9 4-9-4V7ZM12 11v10"/>
+                            </svg>
+                        </span>
+                        <span class="item-title">
+                            ${escapeHTML(item ? item.item_name : "Unknown Item")}
+                        </span>
+                    </div>
+                </td>
+
+                <td class="cell-muted">
+                    ${escapeHTML(asset.asset_code)}
+                </td>
+
+                <td class="cell-muted">
+                    ${escapeHTML(asset.condition)}
+                </td>
+
+                <td>
+                    <span class="inventory-status ${statusClass}">
+                        ${escapeHTML(statusText)}
+                    </span>
+                </td>
+
+                <td class="cell-view">
+                    <div class="inventory-actions">
+                        <button
+                            type="button"
+                            class="edit-asset-btn edit-item-btn"
+                            data-id="${escapeHTML(asset.asset_id)}"
+                            ${!isItemActive ? "disabled" : ""}
+                            aria-label="Edit ${escapeHTML(asset.asset_code)}"
+                            title="Edit Asset"
+                        >
+                            <svg aria-hidden="true"
+                                width="15" height="15"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.7"
+                                stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <path d="M12 20h9" />
+                                <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" />
+                            </svg>
+                        </button>
+
+                        <button
+                            type="button"
+                            class="update-asset-status-btn toggle-item-status-btn is-active"
+                            data-id="${escapeHTML(asset.asset_id)}"
+                            ${!isItemActive ? "disabled" : ""}
+                            title="Update Asset Status"
+                        >
+                            Update Status
+                        </button>
+
+                        <button
+                            type="button"
+                            class="toggle-item-status-btn ${isItemActive ? "is-active" : "is-inactive"}"
+                            data-item-id="${escapeHTML(asset.item_id)}"
+                            aria-label="${isItemActive ? "Deactivate" : "Activate"} ${escapeHTML(item ? item.item_name : asset.asset_code)}"
+                            title="${isItemActive ? "Deactivate Item" : "Activate Item"}"
+                        >
+                            ${isItemActive ? "Deactivate" : "Activate"}
+                        </button>
+                    </div>
+                </td>
+            </tr>
+        `;
+    }).join("");
+}
+
+function openEquipmentAssetModal(assetId, mode) {
+    if (mode !== "view" && !requireInventoryAdmin()) {
+        return;
+    }
+
+    const asset = equipmentAssets.find(
+        a => Number(a.asset_id) === Number(assetId)
+    );
+
+    if (!asset) {
+        alert("Equipment asset not found.");
+        return;
+    }
+
+    const item = inventoryItems.find(
+        i => Number(i.item_id) === Number(asset.item_id)
+    );
+
+    if (!item) {
+        alert("Inventory item not found.");
+        return;
+    }
+
+    equipmentAssetMode = mode;
+
+    document.getElementById("equipmentAssetId").value = asset.asset_id;
+    document.getElementById("equipmentAssetItemName").value = item.item_name;
+    document.getElementById("equipmentAssetCode").value = asset.asset_code;
+    document.getElementById("equipmentAssetCondition").value = asset.condition;
+    document.getElementById("equipmentAssetStatus").value = asset.status;
+
+    const condition = document.getElementById("equipmentAssetCondition");
+    const status = document.getElementById("equipmentAssetStatus");
+    const saveButton = document.getElementById("saveEquipmentAssetBtn");
+    const title = document.getElementById("equipmentAssetModalTitle");
+
+    condition.disabled = mode === "view" || mode === "status";
+    status.disabled = mode === "view";
+    saveButton.hidden = mode === "view";
+
+    if (mode === "view") {
+        title.textContent = "Equipment Asset Details";
+    } else if (mode === "status") {
+        title.textContent = "Update Equipment Status";
+    } else {
+        title.textContent = "Edit Equipment Asset";
+    }
+
+    document.getElementById("equipmentAssetModal").classList.remove("hidden");
+}
+
+function viewEquipmentAsset(assetId) {
+    openEquipmentAssetModal(assetId, "view");
+}
+
+function editEquipmentAsset(assetId) {
+    openEquipmentAssetModal(assetId, "edit");
+}
+
+function updateEquipmentAssetStatus(assetId) {
+    openEquipmentAssetModal(assetId, "status");
+}
+
+
+function renderCostumeTable(data) {
+    const tableBody = document.getElementById("costumeTableBody");
+    if (!tableBody) return;
+
+    const itemIds = data.map(item => String(item.item_id));
+
+    const filteredCostumes = costumeDetails.filter(costume =>
+        itemIds.includes(String(costume.item_id))
+    ).sort((a, b) => Number(a.item_id) - Number(b.item_id));
+
+    const paginatedCostumes = paginateInventory(filteredCostumes);
+
+    if (filteredCostumes.length === 0) {
+        tableBody.innerHTML = `
+            <tr>
+                <td colspan="8" class="text-center">
+                    No rental costume details found.
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    tableBody.innerHTML = paginatedCostumes.map(costume => {
+        const item = data.find(
+            inventoryItem =>
+                String(inventoryItem.item_id) === String(costume.item_id)
+        );
+
+        if (!item) return "";
+
+        const available = item.current_stock - item.reserved_stock;
+        const isLowOrOut = available <= item.minimum_stock;
+
+        let status = "In Stock";
+        let statusClass = "inventory-status-available";
+        let rowClass = "";
+
+        if (!item.is_active) {
+            status = "Inactive";
+            statusClass = "inventory-status-inactive";
+            rowClass = "row-inactive";
+        } else if (available <= 0) {
+            status = "Out of Stock";
+            statusClass = "inventory-status-out-of-stock";
+            rowClass = "row-out-of-stock";
+        } else if (available <= item.minimum_stock) {
+            status = "Low Stock";
+            statusClass = "inventory-status-low-stock";
+            rowClass = "row-low-stock";
+        }
+
+        return `
+            <tr class="${rowClass}">
+                <td class="cell-id">
+                    <div class="item-id-cell">
+                        <span>#${item.item_id}</span>
+                        <button
+                            type="button"
+                            class="view-item-btn"
+                            data-item-id="${item.item_id}"
+                            aria-label="View ${escapeHTML(item.item_name)}"
+                            title="View Item"
+                        >
+                            <svg aria-hidden="true"
+                                width="15" height="15"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.7"
+                                stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/>
+                                <circle cx="12" cy="12" r="2.5"/>
+                            </svg>
+                        </button>
+                    </div>
+                </td>
+
+                <td>
+                    <div class="item-name-cell">
+                        <span class="item-box-icon">
+                            <svg aria-hidden="true"
+                                width="14" height="14"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.7"
+                                stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <path d="m3 7 9-4 9 4-9 4-9-4Z"/>
+                                <path d="m3 7 9 4 9-4v10l-9 4-9-4V7ZM12 11v10"/>
+                            </svg>
+                        </span>
+                        <span class="item-title">
+                            ${escapeHTML(item.item_name)}
+                        </span>
+                    </div>
+                </td>
+
+                <td class="cell-muted">
+                    ${escapeHTML(costume.size || "-")}
+                </td>
+
+                <td class="cell-muted">
+                    ${escapeHTML(costume.color || "-")}
+                </td>
+
+                <td class="cell-qty text-center ${isLowOrOut ? "qty-alert" : "qty-normal"}">
+                    ${available}
+                </td>
+
+                <td class="cell-muted">
+                    ₱${Number(costume.rental_price).toFixed(2)}
+                </td>
+
+                <td>
+                    <span class="inventory-status ${statusClass}">
+                        ${status}
+                    </span>
+                </td>
+
+                <td class="cell-view">
+                    <div class="inventory-actions">
+                        <button
+                            type="button"
+                            class="adjust-stock-btn"
+                            ${!item.is_active ? "disabled" : ""}
+                            data-item-id="${item.item_id}"
+                            aria-label="Adjust stock for ${escapeHTML(item.item_name)}"
+                            title="Adjust Stock"
+                        >
+                            <svg aria-hidden="true"
+                                width="15" height="15"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.7"
+                                stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <path d="M12 5v14" />
+                                <path d="M5 12h14" />
+                            </svg>
+                        </button>
+
+                        <button
+                            type="button"
+                            class="edit-item-btn"
+                            ${!item.is_active ? "disabled" : ""}
+                            data-item-id="${item.item_id}"
+                            aria-label="Edit ${escapeHTML(item.item_name)}"
+                            title="Edit Item"
+                        >
+                            <svg aria-hidden="true"
+                                width="15" height="15"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.7"
+                                stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <path d="M12 20h9" />
+                                <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" />
+                            </svg>
+                        </button>
+
+                        <button
+                            type="button"
+                            class="toggle-item-status-btn ${item.is_active ? "is-active" : "is-inactive"}"
+                            data-item-id="${item.item_id}"
+                            aria-label="${item.is_active ? "Deactivate" : "Activate"} ${escapeHTML(item.item_name)}"
+                            title="${item.is_active ? "Deactivate Item" : "Activate Item"}"
+                        >
+                            ${item.is_active ? "Deactivate" : "Activate"}
+                        </button>
+                    </div>
+                </td>
+            </tr>
+        `;
+    }).join("");
+}
+
+function paginateInventory(data) {
+    const paginationInfo = document.getElementById(
+        "inventoryPaginationInfo"
+    );
+
+    const paginationButtons = document.getElementById(
+        "inventoryPaginationButtons"
+    );
+
+    const totalItems = data.length;
+
+    const totalPages = Math.max(
+        1,
+        Math.ceil(totalItems / inventoryItemsPerPage)
+    );
+
+    currentInventoryPage = Math.max(
+        1,
+        Math.min(currentInventoryPage, totalPages)
+    );
+
+    const startIndex =
+        (currentInventoryPage - 1) * inventoryItemsPerPage;
+
+    const endIndex = Math.min(
+        startIndex + inventoryItemsPerPage,
+        totalItems
+    );
+
+    if (paginationInfo) {
+        paginationInfo.textContent =
+            `Showing ${totalItems === 0 ? 0 : startIndex + 1}–${endIndex} of ${totalItems} inventory items`;
+    }
+
+    if (paginationButtons) {
+        let buttonsHTML = `
+            <button
+                type="button"
+                class="inv-page-btn"
+                data-page="${currentInventoryPage - 1}"
+                ${currentInventoryPage === 1 ? "disabled" : ""}
+            >
+                Previous
+            </button>
+        `;
+
+        for (let page = 1; page <= totalPages; page++) {
+            buttonsHTML += `
+                <button
+                    type="button"
+                    class="inv-page-btn ${page === currentInventoryPage ? "active" : ""}"
+                    data-page="${page}"
+                >
+                    ${page}
+                </button>
+            `;
+        }
+
+        buttonsHTML += `
+            <button
+                type="button"
+                class="inv-page-btn"
+                data-page="${currentInventoryPage + 1}"
+                ${currentInventoryPage === totalPages ? "disabled" : ""}
+            >
+                Next
+            </button>
+        `;
+
+        paginationButtons.innerHTML = buttonsHTML;
+    }
+
+    return data.slice(startIndex, endIndex);
+}
 
 function renderInventoryTable(data) {
     const tableBody = document.getElementById("inventoryTableBody");
@@ -863,6 +1750,7 @@ function renderInventoryTable(data) {
         if (!item.is_active) {
             status = "Inactive";
             statusClass = "inventory-status-inactive";
+            rowClass = "row-inactive";
         } else if (available <= 0) {
             status = "Out of Stock";
             statusClass = "inventory-status-out-of-stock";
@@ -1057,6 +1945,29 @@ async function openItemDetails(itemId) {
     setText("drawerReservedStock", `${item.reserved_stock} ${item.unit}`);
     setText("drawerItemDescription", item.description || "No description provided.");
 
+    // Display Rental Costume Specific Details
+    const costumeSection = document.getElementById("drawerCostumeDetails");
+
+    const isCostume =
+        item.item_categories?.category_name === "Rental Costumes";
+
+    const costume = costumeDetails.find(
+        detail => Number(detail.item_id) === Number(item.item_id)
+    );
+
+    if (costumeSection) {
+        costumeSection.hidden = !isCostume || !costume;
+    }
+
+    if (isCostume && costume) {
+        setText("drawerCostumeSize", costume.size || "-");
+        setText("drawerCostumeColor", costume.color || "-");
+        setText(
+            "drawerRentalPrice",
+            `₱${Number(costume.rental_price || 0).toFixed(2)}`
+        );
+    }
+
     const statusElement = document.getElementById("drawerItemStatus");
 
     if (statusElement) {
@@ -1164,6 +2075,8 @@ async function loadItemMovementHistory(itemId) {
 ======================================== */
 
 function openEditItem(itemId) {
+    if (!requireInventoryAdmin()) return;
+
     const item = inventoryItems.find(
         item => Number(item.item_id) === Number(itemId)
     );
@@ -1191,6 +2104,8 @@ function openEditItem(itemId) {
 ======================================== */
 
 function openAdjustStock(itemId) {
+    if (!requireInventoryAdmin()) return;
+
     const item = inventoryItems.find(
         item => Number(item.item_id) === Number(itemId)
     );

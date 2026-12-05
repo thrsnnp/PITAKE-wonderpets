@@ -921,14 +921,14 @@
 
 /* Table Column Widths (Total = 100%) */
 .w-id     { width: 10%; }
-.w-name   { width: 20%; }
-.w-cat    { width: 15%; }
+.w-name   { width: 18%; }
+.w-cat    { width: 14%; }
+.w-view   { width: 16%; }
 .w-qty    { width: 10%; }
 .w-min    { width: 10%; }
 .w-unit   { width: 8%;  }
 .w-status { width: 11%; }
 .w-actions,
-.w-view   { width: 16%; }
 
 .inv-table th.w-actions,
 .inv-table td.cell-actions,
@@ -1042,4 +1042,57 @@
 .row-inactive {
   opacity: 0.65;
   background-color: rgba(237, 226, 217, 0.25);
+}
+
+.inventory-actions .update-asset-status-btn {
+  width: auto;
+  min-width: fit-content;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+.inv-table td.cell-view {
+  overflow: visible;
+  padding-right: 16px;
+}
+
+/* I-fade ang tibuok row ug tanang element sa sulod gawas sa Activate button */
+.inv-table tbody tr.row-inactive {
+  background-color: rgba(237, 226, 217, 0.28);
+}
+
+.inv-table tbody tr.row-inactive > td:not(.cell-view) > * {
+  opacity: 0.4 !important;
+}
+
+.inv-table tbody tr.row-inactive > td:not(.cell-view) {
+  color: rgba(45, 31, 29, 0.45) !important;
+}
+
+/* I-keep nga klaro ang Activate button */
+.inv-table tbody tr.row-inactive .toggle-item-status-btn.is-inactive {
+  opacity: 1 !important;
+  pointer-events: auto !important;
+}
+
+/* I-dim og maayo ang disabled nga + ug edit buttons */
+.inv-table tbody tr.row-inactive .adjust-stock-btn,
+.inv-table tbody tr.row-inactive .edit-item-btn {
+  opacity: 0.3 !important;
+  pointer-events: none !important;
+}
+
+/* ========================================
+   ROLE-BASED INVENTORY PERMISSIONS
+======================================== */
+
+.inventory-read-only #openAddItemBtn,
+.inventory-read-only .adjust-stock-btn,
+.inventory-read-only .edit-item-btn,
+.inventory-read-only .edit-asset-btn,
+.inventory-read-only .update-asset-status-btn,
+.inventory-read-only .toggle-item-status-btn,
+.inventory-read-only .inventory-actions,
+.inventory-read-only .inv-drawer-footer {
+    display: none !important;
 }
