@@ -1234,7 +1234,6 @@ function renderReviewActions(record) {
 // ==========================================
 // 15. HANDLE REQUISITION REVIEW
 // ==========================================
-
 async function handleReviewRequisition(requisitionId, decision) {
     const remarks =
         getElement("reviewRemarks")?.value.trim() || "";
@@ -1249,7 +1248,6 @@ async function handleReviewRequisition(requisitionId, decision) {
     if (!confirmed) return;
 
     const footer = getElement("drawerFooter");
-
     const buttons = footer?.querySelectorAll("button") || [];
 
     buttons.forEach(button => {
@@ -1257,7 +1255,10 @@ async function handleReviewRequisition(requisitionId, decision) {
     });
 
     try {
-        const { error } = await supabase.rpc(
+        // 1. Approve or reject the requisition.
+        // Stock reservation is now handled inside this RPC
+        // when the decision is Approved.
+        const { error: reviewError } = await supabase.rpc(
             "review_requisition",
             {
                 p_requisition_id: String(requisitionId),
@@ -1266,14 +1267,16 @@ async function handleReviewRequisition(requisitionId, decision) {
             }
         );
 
-        if (error) throw error;
+        if (reviewError) throw reviewError;
 
+        // 2. Refresh requisitions and details
         await loadRequisitions();
-
         await viewRequisitionDetails(requisitionId);
 
         showMessage(
-            `Requisition successfully ${decision.toLowerCase()}.`
+            decision === "Approved"
+                ? "Requisition approved and stock reserved successfully."
+                : "Requisition successfully rejected."
         );
 
     } catch (error) {
@@ -1281,7 +1284,7 @@ async function handleReviewRequisition(requisitionId, decision) {
 
         showMessage(
             error.message ||
-            "Unable to review requisition. Please try again."
+            "Unable to process requisition. Please try again."
         );
 
         buttons.forEach(button => {
