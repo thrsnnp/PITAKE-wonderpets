@@ -918,3 +918,1095 @@
     color: #2563eb;
     border-color: #93c5fd;
 }
+
+/* Table Column Widths (Total = 100%) */
+.w-id     { width: 10%; }
+.w-name   { width: 18%; }
+.w-cat    { width: 14%; }
+.w-view   { width: 16%; }
+.w-qty    { width: 10%; }
+.w-min    { width: 10%; }
+.w-unit   { width: 8%;  }
+.w-status { width: 11%; }
+.w-actions,
+
+.inv-table th.w-actions,
+.inv-table td.cell-actions,
+.inv-table th.w-view,
+.inv-table td.cell-view {
+  text-align: center;
+  padding-left: 4px;
+  padding-right: 12px;
+}
+
+/* Action buttons container */
+.inventory-actions,
+.row-actions-group {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+/* Icon action buttons (+ and pencil) */
+.inventory-actions .adjust-stock-btn,
+.inventory-actions .edit-item-btn {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid #e5e7eb;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #64748b;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.2s ease;
+}
+
+.inventory-actions .adjust-stock-btn:hover:not(:disabled) {
+  background: #f0fdf4;
+  color: #15803d;
+  border-color: #86efac;
+}
+
+.inventory-actions .edit-item-btn:hover:not(:disabled) {
+  background: #eff6ff;
+  color: #2563eb;
+  border-color: #93c5fd;
+}
+
+.inventory-actions button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+/* Activate / Deactivate button (auto-sizes to text cleanly) */
+/* Base button layout */
+.toggle-item-status-btn,
+.toggle-status-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  min-width: 68px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.2s ease;
+}
+
+/* Item is ACTIVE -> button shows "Deactivate" -> RED */
+.toggle-item-status-btn.is-active,
+.toggle-status-btn.is-active {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
+
+.toggle-item-status-btn.is-active:hover,
+.toggle-status-btn.is-active:hover {
+  background: #fee2e2;
+  color: #991b1b;
+  border-color: #fca5a5;
+}
+
+/* Item is INACTIVE -> button shows "Activate" -> GREEN */
+.toggle-item-status-btn.is-inactive,
+.toggle-status-btn.is-inactive {
+  background: #f0fdf4;
+  color: #15803d;
+  border: 1px solid #bbf7d0;
+}
+
+.toggle-item-status-btn.is-inactive:hover,
+.toggle-status-btn.is-inactive:hover {
+  background: #dcfce7;
+  color: #166534;
+  border-color: #86efac;
+}
+
+/* Inactive status pill & dimmed row */
+.inventory-status-inactive {
+  background: #eeeeee;
+  color: #666666;
+}
+
+.row-inactive {
+  opacity: 0.65;
+  background-color: rgba(237, 226, 217, 0.25);
+}
+
+.inventory-actions .update-asset-status-btn {
+  width: auto;
+  min-width: fit-content;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+.inv-table td.cell-view {
+  overflow: visible;
+  padding-right: 16px;
+}
+
+/* I-fade ang tibuok row ug tanang element sa sulod gawas sa Activate button */
+.inv-table tbody tr.row-inactive {
+  background-color: rgba(237, 226, 217, 0.28);
+}
+
+.inv-table tbody tr.row-inactive > td:not(.cell-view) > * {
+  opacity: 0.4 !important;
+}
+
+.inv-table tbody tr.row-inactive > td:not(.cell-view) {
+  color: rgba(45, 31, 29, 0.45) !important;
+}
+
+/* I-keep nga klaro ang Activate button */
+.inv-table tbody tr.row-inactive .toggle-item-status-btn.is-inactive {
+  opacity: 1 !important;
+  pointer-events: auto !important;
+}
+
+/* I-dim og maayo ang disabled nga + ug edit buttons */
+.inv-table tbody tr.row-inactive .adjust-stock-btn,
+.inv-table tbody tr.row-inactive .edit-item-btn {
+  opacity: 0.3 !important;
+  pointer-events: none !important;
+}
+
+/* ========================================
+   ROLE-BASED INVENTORY PERMISSIONS
+======================================== */
+
+.inventory-read-only #openAddItemBtn,
+.inventory-read-only .adjust-stock-btn,
+.inventory-read-only .edit-item-btn,
+.inventory-read-only .edit-asset-btn,
+.inventory-read-only .update-asset-status-btn,
+.inventory-read-only .toggle-item-status-btn,
+.inventory-read-only .inventory-actions,
+.inventory-read-only .inv-drawer-footer {
+    display: none !important;
+}
+
+/* ========================================
+   INVENTORY RESERVATION INDICATORS
+======================================== */
+
+#generalInventoryTable,
+#costumeInventoryTable {
+    overflow-x: auto;
+}
+
+#generalInventoryTable .inv-table,
+#costumeInventoryTable .inv-table {
+    min-width: 1180px;
+}
+
+/* General inventory column widths */
+
+#generalInventoryTable .w-id {
+    width: 8%;
+}
+
+#generalInventoryTable .w-name {
+    width: 16%;
+}
+
+#generalInventoryTable .w-cat {
+    width: 12%;
+}
+
+#generalInventoryTable .w-stock {
+    width: 7%;
+}
+
+#generalInventoryTable .w-qty {
+    width: 8%;
+}
+
+#generalInventoryTable .w-min {
+    width: 8%;
+}
+
+#generalInventoryTable .w-unit {
+    width: 6%;
+}
+
+#generalInventoryTable .w-status {
+    width: 12%;
+}
+
+#generalInventoryTable .w-view {
+    width: 16%;
+}
+
+/* Rental costume column widths */
+
+#costumeInventoryTable .w-id {
+    width: 8%;
+}
+
+#costumeInventoryTable .w-name {
+    width: 16%;
+}
+
+#costumeInventoryTable .w-cat {
+    width: 8%;
+}
+
+#costumeInventoryTable .w-stock {
+    width: 7%;
+}
+
+#costumeInventoryTable .w-qty {
+    width: 8%;
+}
+
+#costumeInventoryTable .w-min {
+    width: 10%;
+}
+
+#costumeInventoryTable .w-status {
+    width: 12%;
+}
+
+#costumeInventoryTable .w-view {
+    width: 16%;
+}
+
+/* Reserved quantity */
+
+.inv-reserved-qty {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 30px;
+    padding: 5px 9px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.inv-reserved-qty.has-reservation {
+    background: #f8e9c9;
+    color: #9a691c;
+    border: 1px solid #ecd7ac;
+}
+
+.inv-reserved-qty.no-reservation {
+    color: #a18d85;
+}
+
+/* Stock and reservation status */
+
+.inv-status-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+}
+
+.inv-reservation-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 9px;
+    font-weight: 600;
+    color: #9a691c;
+    white-space: nowrap;
+}
+
+.inv-reservation-label::before {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #c89b4e;
+    flex-shrink: 0;
+}
+
+.inv-stats-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.inv-stat-row {
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.inventory-status-fully-reserved {
+    background: #f8e9c9;
+    color: #9a691c;
+}
+
+.row-fully-reserved {
+    background-color: rgba(248, 233, 201, 0.25);
+}
+
+/* ========================================
+   ACTIVE STOCK RESERVATIONS
+======================================== */
+
+.inv-reservation-section {
+    margin-top: 24px;
+    padding-bottom: 24px;
+    border-bottom: 1px solid rgba(139, 94, 60, 0.12);
+}
+
+.inv-reservation-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 16px;
+}
+
+.inv-reservation-icon {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    flex-shrink: 0;
+    border-radius: 10px;
+    background: #f3e5d3;
+    color: #8b5e3c;
+}
+
+.inv-reservation-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: #4d3a3c;
+}
+
+.inv-reservation-subtitle {
+    margin-top: 3px;
+    font-size: 10px;
+    color: #8d7971;
+}
+
+.inv-reservation-count {
+    margin-left: auto;
+    min-width: 26px;
+    padding: 5px 8px;
+    text-align: center;
+    border-radius: 20px;
+    background: #f8e9c9;
+    color: #9a691c;
+    font-size: 10px;
+    font-weight: 700;
+}
+
+/* Stock utilization */
+
+.inv-reservation-summary {
+    padding: 14px;
+    margin-bottom: 16px;
+    border: 1px solid #eadcca;
+    border-radius: 10px;
+    background: #f8efe3;
+}
+
+.inv-reservation-summary-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+    font-size: 11px;
+    color: #765c52;
+}
+
+.inv-reservation-summary-top strong {
+    color: #9a691c;
+    font-weight: 700;
+}
+
+.inv-reservation-track {
+    height: 7px;
+    border-radius: 20px;
+    background: #e9dac8;
+    overflow: hidden;
+}
+
+.inv-reservation-progress {
+    height: 100%;
+    width: 0;
+    border-radius: 20px;
+    background: #c89b4e;
+    transition: width 300ms ease;
+}
+
+.inv-reservation-summary p {
+    margin-top: 9px;
+    font-size: 10px;
+    color: #8d7971;
+}
+
+/* Reservation cards */
+
+.inv-reservation-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.inv-reservation-card {
+    padding: 14px;
+    border: 1px solid #eadcca;
+    border-radius: 10px;
+    background: #fffdf8;
+    transition: border-color 150ms ease;
+}
+
+.inv-reservation-card:hover {
+    border-color: #c9aa82;
+}
+
+.inv-reservation-card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.inv-reservation-number {
+    font-size: 11px;
+    font-weight: 700;
+    color: #5b2633;
+    overflow-wrap: anywhere;
+}
+
+.inv-reservation-department {
+    margin-top: 4px;
+    font-size: 10px;
+    color: #8d7971;
+}
+
+.inv-reservation-active {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+    padding: 4px 8px;
+    border-radius: 20px;
+    background: #f8e9c9;
+    color: #9a691c;
+    font-size: 9px;
+    font-weight: 700;
+}
+
+.inv-reservation-active::before {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.inv-reservation-card-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    padding: 12px 0;
+    border-top: 1px solid #f0e5d8;
+    border-bottom: 1px solid #f0e5d8;
+}
+
+.inv-reservation-card-grid span {
+    display: block;
+    margin-bottom: 5px;
+    font-size: 9px;
+    color: #8d7971;
+}
+
+.inv-reservation-card-grid strong {
+    font-size: 17px;
+    font-weight: 700;
+    color: #4d3a3c;
+}
+
+.inv-reservation-card-grid .inv-reservation-gold {
+    color: #9a691c;
+}
+
+.inv-reservation-card-grid .inv-reservation-danger {
+    color: #a34444;
+}
+
+.inv-reservation-card-footer {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 12px;
+    font-size: 9px;
+    color: #9a8881;
+}
+
+.inv-reservation-warning {
+    margin-top: 10px;
+    padding: 9px 10px;
+    border-radius: 6px;
+    background: #f8e5e2;
+    color: #9a4747;
+    font-size: 10px;
+    font-weight: 600;
+}
+
+/* Empty and restricted states */
+
+.inv-reservation-empty {
+    padding: 20px 12px;
+    border: 1px dashed #dfcdb9;
+    border-radius: 10px;
+    text-align: center;
+    color: #8d7971;
+    font-size: 11px;
+}
+
+.inv-reservation-empty strong {
+    display: block;
+    margin-bottom: 6px;
+    color: #765c52;
+    font-size: 11px;
+}
+
+.inv-reservation-empty p {
+    font-size: 10px;
+    line-height: 1.6;
+}
+
+.inv-reservation-access-note {
+    padding: 10px;
+    border-radius: 6px;
+    background: #f8efe3;
+    font-size: 10px;
+    line-height: 1.6;
+    color: #8d7971;
+}
+
+.inv-movement-row .inv-move-badge.reserved {
+    background-color: #f8e9c9;
+    color: #9a691c;
+}
+
+.inv-movement-row .inv-move-badge.released {
+    background-color: #e9e4f3;
+    color: #79639a;
+}
+
+/* ========================================
+   INVENTORY SHORTAGE ALERTS
+======================================== */
+
+.inv-shortage-tab {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding-bottom: 12px;
+    font-size: 10px;
+    font-weight: 700;
+    color: #927d74;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.inv-shortage-tab:hover,
+.inv-shortage-tab.active {
+    color: #5b2633;
+}
+
+.inv-shortage-tab.active::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    border-radius: 999px;
+    background: #e8a6b8;
+}
+
+.inv-shortage-count {
+    min-width: 20px;
+    padding: 3px 6px;
+    border-radius: 20px;
+    background: #f8e5e2;
+    color: #9a4747;
+    font-size: 9px;
+    text-align: center;
+}
+
+.inv-shortage-panel {
+    padding: 24px;
+}
+
+.inv-shortage-panel[hidden] {
+    display: none !important;
+}
+
+.inv-shortage-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 20px;
+}
+
+.inv-shortage-heading h2 {
+    font-size: 22px;
+    font-weight: 600;
+    color: #5b2633;
+}
+
+.inv-shortage-heading p {
+    margin-top: 5px;
+    font-size: 11px;
+    color: #8d7971;
+}
+
+.inv-shortage-refresh {
+    padding: 9px 15px;
+    border: 1px solid #dfcdb9;
+    border-radius: 8px;
+    background: #fffdf8;
+    color: #765c52;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.inv-shortage-refresh:hover {
+    background: #f8efe3;
+}
+
+.inv-shortage-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+    margin-bottom: 20px;
+}
+
+.inv-shortage-stat {
+    padding: 18px;
+    border: 1px solid #eadcca;
+    border-radius: 12px;
+    background: #f8efe3;
+}
+
+.inv-shortage-stat span {
+    display: block;
+    font-size: 10px;
+    font-weight: 700;
+    color: #8d7971;
+}
+
+.inv-shortage-stat strong {
+    display: block;
+    margin: 10px 0;
+    font-size: 28px;
+    font-weight: 600;
+    color: #5b2633;
+}
+
+.inv-shortage-stat small {
+    font-size: 9px;
+    color: #927d74;
+}
+
+.inv-shortage-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.inv-shortage-notice {
+    margin-bottom: 18px;
+    padding: 12px 15px;
+    border: 1px solid #eadcca;
+    border-radius: 8px;
+    background: #f8efe3;
+    color: #8d7971;
+    font-size: 10px;
+    line-height: 1.7;
+}
+
+.inv-shortage-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+}
+
+.inv-shortage-card {
+    padding: 18px;
+    border: 1px solid #eadcca;
+    border-radius: 12px;
+    background: #fffdf8;
+    transition: border-color 150ms ease;
+}
+
+.inv-shortage-card:hover {
+    border-color: #c9aa82;
+}
+
+.inv-shortage-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 15px;
+}
+
+.inv-shortage-item-name {
+    font-size: 14px;
+    font-weight: 700;
+    color: #5b2633;
+}
+
+.inv-shortage-reference {
+    margin-top: 5px;
+    font-size: 10px;
+    color: #8d7971;
+    overflow-wrap: anywhere;
+}
+
+.inv-shortage-card-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    padding: 14px 0;
+    border-top: 1px solid #eadcca;
+    border-bottom: 1px solid #eadcca;
+}
+
+.inv-shortage-card-grid span {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 10px;
+    color: #8d7971;
+}
+
+.inv-shortage-card-grid strong {
+    font-size: 20px;
+    font-weight: 700;
+    color: #4d3a3c;
+}
+
+.inv-shortage-card-grid .shortage-danger {
+    color: #9a4747;
+}
+
+.inv-shortage-card-grid .shortage-gold {
+    color: #9a691c;
+}
+
+.inv-shortage-allocation {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 12px 0;
+    font-size: 11px;
+    color: #765c52;
+}
+
+.inv-shortage-badge {
+    display: inline-flex;
+    padding: 5px 9px;
+    border-radius: 20px;
+    font-size: 9px;
+    font-weight: 700;
+}
+
+.inv-shortage-badge.recorded {
+    background: #f8e5e2;
+    color: #9a4747;
+}
+
+.inv-shortage-badge.verification {
+    background: #f8e9c9;
+    color: #9a691c;
+}
+
+.inv-shortage-badge.allocated {
+    background: #e2eee5;
+    color: #49705a;
+}
+
+.inv-shortage-card-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 12px;
+    border-top: 1px solid #eadcca;
+}
+
+.inv-shortage-view-btn {
+    padding: 8px 12px;
+    border: 1px solid #dfcdb9;
+    border-radius: 7px;
+    font-size: 10px;
+    font-weight: 700;
+    color: #5b2633;
+    background: #fff9f0;
+}
+
+.inv-shortage-view-btn:hover {
+    background: #f8efe3;
+}
+
+.inv-shortage-empty {
+    grid-column: 1 / -1;
+    padding: 35px 20px;
+    border: 1px dashed #dfcdb9;
+    border-radius: 12px;
+    text-align: center;
+    color: #8d7971;
+    font-size: 12px;
+}
+
+@media (max-width: 1100px) {
+    .inv-shortage-stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .inv-shortage-list {
+        grid-template-columns: 1fr;
+    }
+}
+
+#inventoryNormalPanel[hidden],
+#inventoryShortagePanel[hidden] {
+    display: none !important;
+}
+
+.inv-shortage-refresh:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+.inv-shortage-tab {
+    border: none;
+    background: transparent;
+    flex-shrink: 0;
+}
+
+.inv-tabs-list {
+    flex-wrap: wrap;
+}
+
+/* ========================================
+   INVENTORY ROW SHORTAGE INDICATORS
+======================================== */
+
+.inv-row-shortage-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+}
+
+.inv-row-shortage-stack:empty {
+    display: none;
+}
+
+.inv-row-shortage,
+.inv-row-verification {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 9px;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+.inv-row-shortage {
+    color: #a34444;
+}
+
+.inv-row-verification {
+    color: #9a691c;
+}
+
+.inv-row-shortage svg,
+.inv-row-verification svg {
+    width: 12px;
+    height: 12px;
+    flex-shrink: 0;
+}
+
+.inv-status-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+}
+
+/* ========================================
+   ITEM DRAWER SHORTAGE DETAILS
+======================================== */
+
+.inv-drawer-shortage-section {
+    margin-top: 24px;
+    padding-top: 20px;
+    border-top: 1px solid #e8dbcd;
+}
+
+.inv-drawer-shortage-heading h3 {
+    margin: 0 0 6px;
+    font-size: 16px;
+    color: #5b2633;
+}
+
+.inv-drawer-shortage-heading p {
+    margin: 0 0 16px;
+    font-size: 11px;
+    color: #927d74;
+}
+
+.inv-drawer-shortage-summary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 16px;
+}
+
+.inv-drawer-shortage-summary > div {
+    padding: 12px;
+    background: #f7eee3;
+    border: 1px solid #e8dbcd;
+    border-radius: 10px;
+}
+
+.inv-drawer-shortage-summary span,
+.inv-drawer-shortage-quantities span {
+    display: block;
+    font-size: 10px;
+    color: #927d74;
+    margin-bottom: 6px;
+}
+
+.inv-drawer-shortage-summary strong {
+    font-size: 20px;
+    color: #5b2633;
+}
+
+.inv-drawer-shortage-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.inv-drawer-shortage-card {
+    padding: 14px;
+    border: 1px solid #e8dbcd;
+    background: #fffaf3;
+    border-radius: 12px;
+}
+
+.inv-drawer-shortage-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
+}
+
+.inv-drawer-shortage-top strong {
+    font-size: 11px;
+    color: #5b2633;
+    overflow-wrap: anywhere;
+}
+
+.inv-drawer-shortage-badge {
+    display: inline-flex;
+    padding: 5px 8px;
+    border-radius: 20px;
+    font-size: 9px;
+    font-weight: 600;
+}
+
+.inv-drawer-shortage-badge.recorded {
+    background: #f6e1de;
+    color: #a34444;
+}
+
+.inv-drawer-shortage-badge.verification {
+    background: #f8e9c9;
+    color: #9a691c;
+}
+
+.inv-drawer-shortage-quantities {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    padding: 12px 0;
+    border-top: 1px solid #eee2d5;
+    border-bottom: 1px solid #eee2d5;
+}
+
+.inv-drawer-shortage-quantities strong {
+    font-size: 17px;
+    color: #5b2633;
+}
+
+.drawer-shortage-red {
+    color: #a34444 !important;
+}
+
+.drawer-shortage-gold {
+    color: #9a691c !important;
+}
+
+.inv-drawer-shortage-allocation {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 12px 0;
+    font-size: 11px;
+    color: #927d74;
+}
+
+.inv-drawer-shortage-footer {
+    padding-top: 8px;
+    border-top: 1px solid #eee2d5;
+}
+
+.inv-drawer-shortage-footer span {
+    display: inline-flex;
+    padding: 5px 9px;
+    background: #f5eadc;
+    color: #8b5e3c;
+    border-radius: 20px;
+    font-size: 10px;
+    font-weight: 600;
+}
+
+.inv-drawer-shortage-empty {
+    padding: 16px;
+    background: #f7eee3;
+    border-radius: 10px;
+    font-size: 11px;
+    color: #927d74;
+    text-align: center;
+}
+
+.inv-drawer-shortage-note {
+    font-size: 10px;
+    line-height: 1.6;
+    color: #927d74;
+    margin-top: 14px;
+}

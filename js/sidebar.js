@@ -1,12 +1,26 @@
 
 import { supabase } from "./supabaseClient.js";
 
+import {
+    getCurrentProfile,
+    isValidProfile,
+    canAccessModule
+} from "./permissions.js";
+
 const sidebarContainer = document.getElementById("sidebar-container");
 
 async function loadSidebar() {
     if (!sidebarContainer) return;
 
     try {
+        const profile = await getCurrentProfile();
+
+        if (!isValidProfile(profile)) {
+            await supabase.auth.signOut();
+            window.location.replace("../index.html");
+            return;
+        }
+
         const response = await fetch("../components/sidebar.html");
 
         if (!response.ok) {
@@ -15,15 +29,31 @@ async function loadSidebar() {
 
         sidebarContainer.innerHTML = await response.text();
 
+        applySidebarPermissions(profile);
         setActivePage();
         setupLogout();
         loadStockHealth();
 
     } catch (error) {
         console.error("Sidebar loading error:", error);
+
         sidebarContainer.innerHTML =
             "<p>Unable to load navigation.</p>";
     }
+}
+
+function applySidebarPermissions(profile) {
+    const links = sidebarContainer.querySelectorAll(
+        ".nav-link[data-page]"
+    );
+
+    links.forEach(link => {
+        const module = link.dataset.page;
+
+        if (!canAccessModule(profile, module)) {
+            link.remove();
+        }
+    });
 }
 
 // ========================================
@@ -38,17 +68,26 @@ async function loadStockHealth() {
 
     const { data: items, error } = await supabase
         .from("items")
-        .select("current_stock, minimum_stock")
+        .select("current_stock, reserved_stock, minimum_stock")
         .eq("is_active", true);
 
     if (error) {
         console.error("Stock health loading error:", error);
         stockHealthText.textContent = "Unable to load stock health";
+        stockHealthBar.style.width = "0%";
         return;
     }
 
     const readyItems = items.filter(
-        item => item.current_stock > item.minimum_stock
+        item => {
+            const total = Number(item.current_stock || 0);
+            const reserved = Number(item.reserved_stock || 0);
+            const minimum = Number(item.minimum_stock || 0);
+
+            const available = Math.max(total - reserved, 0);
+
+            return available > 0 && available > minimum;
+        }
     ).length;
 
     const percentage = items.length > 0
@@ -97,3 +136,17 @@ function setupLogout() {
 }
 
 loadSidebar();
+
+
+/* ========================================
+   PHASE 5.2 - STOCK HEALTH REFRESH
+======================================== */
+
+document.addEventListener(
+    "pitake:inventory-refreshed",
+    () => {
+        loadStockHealth().catch(error => {
+            console.warn("Stock health refresh failed:", error);
+        });
+    }
+);

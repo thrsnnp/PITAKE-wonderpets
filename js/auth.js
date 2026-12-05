@@ -1,6 +1,8 @@
 
 import { supabase } from "./supabaseClient.js";
 
+import { isValidProfile } from "./permissions.js";
+
 const loginForm = document.getElementById("loginForm");
 const loginMessage = document.getElementById("loginMessage");
 
@@ -52,15 +54,15 @@ loginForm.addEventListener("submit", async (event) => {
         return;
     }
 
-    if (profile.role !== "Admin") {
+    if (!isValidProfile(profile)) {
         loginMessage.style.color = "red";
-        loginMessage.textContent = "Access denied. Admin account required.";
+
+        loginMessage.textContent =
+            "Invalid account role or department.";
 
         await supabase.auth.signOut();
         return;
     }
-
-    console.log("Admin verified:", profile);
 
     window.location.href = "pages/dashboard.html";
 });

@@ -1,30 +1,70 @@
 
 import { supabase } from "./supabaseClient.js";
-let inventoryItems = [];
 
+let inventoryItems = [];
+let equipmentAssets = [];
+let costumeDetails = [];
+
+let pendingStatusItemId = null;
+let pendingStatusValue = null;
+
+let currentInventoryPage = 1;
+const inventoryItemsPerPage = 10;
+
+let currentInventoryCategory = "";
+let equipmentAssetMode = "view";
+
+let inventoryShortages = [];
+let shortageDataLoaded = false;
+let shortageRequestVersion = 0;
 /* ========================================
    PITAKE INVENTORY MANAGEMENT
 ======================================== */
+let currentUserRole = null;
+function canManageInventory() {
+    return currentUserRole === "Admin";
+}
+
+function requireInventoryAdmin() {
+    if (!canManageInventory()) {
+        alert("You do not have permission to modify inventory.");
+        return false;
+    }
+
+    return true;
+}
 
 document.addEventListener("DOMContentLoaded", async () => {
-    console.log("Inventory module loaded.");
+
 
     await loadLoggedInUserProfile();
+
+    applyInventoryPermissions();
 
     await loadCategories();
     await loadInventory();
     await loadInventoryStats();
+    await loadInventoryShortages();
+
+    initializeShortageAlerts();
+    renderShortageAlerts();
 
     const inventorySearchInput = document.getElementById("inventorySearchInput");
 
     if (inventorySearchInput) {
-        inventorySearchInput.addEventListener("input", applyInventoryFilters);
+        inventorySearchInput.addEventListener("input", () => {
+            currentInventoryPage = 1;
+            applyInventoryFilters();
+        });
     }
 
     const inventoryCategoryFilter = document.getElementById("inventoryCategoryFilter");
 
     if (inventoryCategoryFilter) {
-        inventoryCategoryFilter.addEventListener("change", applyInventoryFilters);
+        inventoryCategoryFilter.addEventListener("change", () => {
+            currentInventoryPage = 1;
+            applyInventoryFilters();
+        });
     }
 
     const openAddItemBtn = document.getElementById("openAddItemBtn");
@@ -32,6 +72,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     if (openAddItemBtn && addItemModal) {
         openAddItemBtn.addEventListener("click", () => {
+            if (!requireInventoryAdmin()) return;
+
             addItemModal.classList.remove("hidden");
         });
     }
@@ -55,7 +97,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     const inventoryStatusFilter = document.getElementById("inventoryStatusFilter");
 
     if (inventoryStatusFilter) {
-        inventoryStatusFilter.addEventListener("change", applyInventoryFilters);
+        inventoryStatusFilter.addEventListener("change", () => {
+            currentInventoryPage = 1;
+            applyInventoryFilters();
+        });
     }
 
     const inventoryTabs = document.querySelectorAll(".inv-tab");
@@ -74,58 +119,171 @@ document.addEventListener("DOMContentLoaded", async () => {
             }
 
             // Apply all filters
+            currentInventoryPage = 1;
             applyInventoryFilters();
         });
     });
-    
+
+
+    /* ========================================
+    ADD ITEM CATEGORY FIELD TOGGLE
+    ======================================== */
+
+    const addItemCategory = document.getElementById("addItemCategory");
+    const addItemUnit = document.querySelector(
+        '#addItemForm select[name="unit"]'
+    );
+
+    let previousUnit = addItemUnit.value;
+
+    const equipmentFields = document.getElementById("equipmentFields");
+    const costumeFields = document.getElementById("costumeFields");
+
+    const costumeSize = document.getElementById("costumeSize");
+    const costumeColor = document.getElementById("costumeColor");
+    const rentalPrice = document.getElementById("rentalPrice");
+
+    function updateAddItemCategoryFields() {
+        const selectedCategory =
+            addItemCategory.selectedOptions[0]?.textContent.trim();
+
+        const isEquipment = selectedCategory === "Equipment";
+        const isCostume = selectedCategory === "Rental Costumes";
+
+        if (isCostume) {
+            previousUnit = addItemUnit.value;
+            addItemUnit.value = "pieces";
+        } else if (addItemUnit.value === "pieces") {
+            addItemUnit.value = "units";
+        }
+
+        equipmentFields.hidden = !isEquipment;
+        costumeFields.hidden = !isCostume;
+
+        // Costume fields are required only for Rental Costumes
+        costumeSize.required = isCostume;
+        costumeColor.required = isCostume;
+        rentalPrice.required = isCostume;
+    }
+
+    if (addItemCategory) {
+        addItemCategory.addEventListener(
+            "change",
+            updateAddItemCategoryFields
+        );
+    }
+
     const addItemForm = document.getElementById("addItemForm");
 
     if (addItemForm) {
         addItemForm.addEventListener("submit", async (event) => {
             event.preventDefault();
 
+            // Admin-only frontend protection
+            if (currentUserRole !== "Admin") {
+                alert("Only Admin users can add inventory items.");
+                return;
+            }
+
             const formData = new FormData(addItemForm);
 
-            const newItem = {
-                item_name: formData.get("name").trim(),
-                category_id: Number(formData.get("category")),
-                unit: formData.get("unit"),
-                unit_cost: Number(formData.get("unit_cost")),
-                current_stock: Number(formData.get("quantity")),
-                minimum_stock: Number(formData.get("minimum")),
-                description: formData.get("description").trim()
-            };
+            const categorySelect = document.getElementById("addItemCategory");
+            const categoryName = categorySelect
+                ?.selectedOptions[0]?.textContent.trim();
 
+            const quantity = Number(formData.get("quantity"));
+            const unitCost = Number(formData.get("unit_cost"));
+            const minimumStock = Number(formData.get("minimum"));
+
+            const itemName = formData.get("name")?.trim();
+            const description = formData.get("description")?.trim() || "";
+
+            // Validate common fields
             if (
-                !newItem.item_name ||
-                !newItem.category_id ||
-                newItem.current_stock < 0 ||
-                newItem.minimum_stock < 0 ||
-                newItem.unit_cost < 0
+                !itemName ||
+                !formData.get("category") ||
+                !formData.get("unit") ||
+                !Number.isInteger(quantity) ||
+                !Number.isInteger(minimumStock) ||
+                quantity < 0 ||
+                minimumStock < 0 ||
+                !Number.isFinite(unitCost) ||
+                unitCost < 0
             ) {
                 alert("Please check your item details.");
                 return;
             }
 
-            const { error } = await supabase
-                .from("items")
-                .insert([newItem]);
+            // Additional fields for Rental Costumes
+            const costumeSize = formData.get("costume_size")?.trim() || null;
+            const costumeColor = formData.get("costume_color")?.trim() || null;
+            const rentalPriceValue = formData.get("rental_price");
 
-            if (error) {
-                console.error("Error adding item:", error.message);
-                alert("Failed to add item: " + error.message);
-                return;
+            const rentalPrice = rentalPriceValue !== null &&
+                rentalPriceValue !== ""
+                ? Number(rentalPriceValue)
+                : null;
+
+            if (categoryName === "Rental Costumes") {
+                if (
+                    !costumeSize ||
+                    !costumeColor ||
+                    rentalPrice === null ||
+                    !Number.isFinite(rentalPrice) ||
+                    rentalPrice < 0
+                ) {
+                    alert("Please provide the costume size, color, and a valid rental price.");
+                    return;
+                }
             }
 
-            alert("Inventory item added successfully!");
+            const submitButton = addItemForm.querySelector(
+                'button[type="submit"]'
+            );
 
-            addItemForm.reset();
-            addItemModal.classList.add("hidden");
+            submitButton.disabled = true;
+            submitButton.textContent = "Saving...";
 
-            await loadInventory();
-            await loadInventoryStats();
+            try {
+                const { data, error } = await supabase.rpc(
+                    "admin_create_inventory_item",
+                    {
+                        p_category_id: Number(formData.get("category")),
+                        p_item_name: itemName,
+                        p_unit: formData.get("unit"),
+                        p_unit_cost: unitCost,
+                        p_current_stock: quantity,
+                        p_minimum_stock: minimumStock,
+                        p_description: description,
+                        p_costume_size: costumeSize,
+                        p_costume_color: costumeColor,
+                        p_rental_price: rentalPrice
+                    }
+                );
+
+                if (error) throw error;
+
+                alert(
+                    `Inventory item added successfully!\nItem ID: ${data}`
+                );
+
+                addItemForm.reset();
+                addItemModal.classList.add("hidden");
+
+                await loadInventory();
+                await loadInventoryStats();
+
+            } catch (error) {
+                console.error("Error adding inventory item:", error);
+                alert("Failed to add item: " + error.message);
+
+            } finally {
+                submitButton.disabled = false;
+                submitButton.textContent = "Add Item";
+            }
         });
     }
+
 
     /* ========================================
     EDIT INVENTORY ITEM
@@ -136,7 +294,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     if (editItemForm) {
         editItemForm.addEventListener("submit", async (event) => {
-            event.preventDefault();
+        event.preventDefault();
+
+        if (!requireInventoryAdmin()) return;
 
             const formData = new FormData(editItemForm);
             const itemId = Number(formData.get("item_id"));
@@ -260,6 +420,199 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
     }
 
+    // Open Activate / Deactivate Confirmation Modal
+    if (inventoryTableBody) {
+        inventoryTableBody.addEventListener("click", (event) => {
+            const statusButton = event.target.closest(
+                ".toggle-item-status-btn"
+            );
+
+            if (!statusButton) return;
+
+            if (currentUserRole !== "Admin") {
+                alert("Only Admin users can change item status.");
+                return;
+            }
+
+            const itemId = Number(statusButton.dataset.itemId);
+
+            const item = inventoryItems.find(
+                item => Number(item.item_id) === itemId
+            );
+
+            if (!item) {
+                alert("Inventory item not found.");
+                return;
+            }
+
+            pendingStatusItemId = itemId;
+            pendingStatusValue = !item.is_active;
+
+            const modal = document.getElementById("confirmStatusModal");
+
+            document.getElementById("confirmStatusTitle").textContent =
+                pendingStatusValue ? "Activate Item" : "Deactivate Item";
+
+            document.getElementById("confirmStatusItemName").textContent =
+                item.item_name;
+
+            document.getElementById("confirmStatusMessage").textContent =
+                pendingStatusValue
+                    ? "Are you sure you want to activate this item?"
+                    : "Are you sure you want to deactivate this item?";
+
+            document.getElementById("proceedConfirmStatusBtn").textContent =
+                pendingStatusValue ? "Activate" : "Deactivate";
+
+            modal.classList.remove("hidden");
+        });
+    }
+
+
+// Rental Costume Item Actions
+const costumeTableBody = document.getElementById("costumeTableBody");
+
+if (costumeTableBody) {
+    costumeTableBody.addEventListener("click", async (event) => {
+
+        // View Item
+        const viewButton = event.target.closest(".view-item-btn");
+
+        if (viewButton) {
+            await openItemDetails(Number(viewButton.dataset.itemId));
+            return;
+        }
+
+        // Edit Item
+        const editButton = event.target.closest(".edit-item-btn");
+
+        if (editButton) {
+            openEditItem(Number(editButton.dataset.itemId));
+            return;
+        }
+
+        // Adjust Stock
+        const adjustButton = event.target.closest(".adjust-stock-btn");
+
+        if (adjustButton) {
+            openAdjustStock(Number(adjustButton.dataset.itemId));
+            return;
+        }
+
+        // Activate / Deactivate Item
+        const statusButton = event.target.closest(
+            ".toggle-item-status-btn"
+        );
+
+        if (statusButton) {
+            if (currentUserRole !== "Admin") {
+                alert("Only Admin users can change item status.");
+                return;
+            }
+
+            const itemId = Number(statusButton.dataset.itemId);
+
+            const item = inventoryItems.find(
+                item => Number(item.item_id) === itemId
+            );
+
+            if (!item) {
+                alert("Inventory item not found.");
+                return;
+            }
+
+            pendingStatusItemId = itemId;
+            pendingStatusValue = !item.is_active;
+
+            const modal = document.getElementById("confirmStatusModal");
+
+            document.getElementById("confirmStatusTitle").textContent =
+                pendingStatusValue ? "Activate Item" : "Deactivate Item";
+
+            document.getElementById("confirmStatusItemName").textContent =
+                item.item_name;
+
+            document.getElementById("confirmStatusMessage").textContent =
+                pendingStatusValue
+                    ? "Are you sure you want to activate this item?"
+                    : "Are you sure you want to deactivate this item?";
+
+            document.getElementById("proceedConfirmStatusBtn").textContent =
+                pendingStatusValue ? "Activate" : "Deactivate";
+
+            modal.classList.remove("hidden");
+        }
+    });
+}
+
+
+    /* ========================================
+    CONFIRM ACTIVATE / DEACTIVATE ITEM
+    ======================================== */
+
+    const confirmStatusModal = document.getElementById("confirmStatusModal");
+    const proceedConfirmStatusBtn = document.getElementById("proceedConfirmStatusBtn");
+
+    function closeConfirmStatusModal() {
+        confirmStatusModal.classList.add("hidden");
+        pendingStatusItemId = null;
+        pendingStatusValue = null;
+    }
+
+    document.getElementById("closeConfirmStatusBtn")
+        ?.addEventListener("click", closeConfirmStatusModal);
+
+    document.getElementById("cancelConfirmStatusBtn")
+        ?.addEventListener("click", closeConfirmStatusModal);
+
+    confirmStatusModal?.addEventListener("click", (event) => {
+        if (event.target === confirmStatusModal) {
+            closeConfirmStatusModal();
+        }
+    });
+
+    proceedConfirmStatusBtn?.addEventListener("click", async () => {
+        if (currentUserRole !== "Admin") {
+            alert("Only Admin users can change item status.");
+            closeConfirmStatusModal();
+            return;
+        }
+
+        if (pendingStatusItemId === null || pendingStatusValue === null) {
+            return;
+        }
+
+        proceedConfirmStatusBtn.disabled = true;
+        proceedConfirmStatusBtn.textContent = "Processing...";
+
+        try {
+            const { error } = await supabase
+                .from("items")
+                .update({ is_active: pendingStatusValue })
+                .eq("item_id", pendingStatusItemId);
+
+            if (error) throw error;
+
+            alert(
+                pendingStatusValue
+                    ? "Item activated successfully!"
+                    : "Item deactivated successfully!"
+            );
+
+            closeConfirmStatusModal();
+
+            await loadInventory();
+            await loadInventoryStats();
+
+        } catch (error) {
+            console.error("Item status update error:", error);
+            alert("Failed to update item status: " + error.message);
+
+        } finally {
+            proceedConfirmStatusBtn.disabled = false;
+            proceedConfirmStatusBtn.textContent = "Confirm";
+        }
+    });
     // Open Adjust Stock modal from Item Details Drawer
     const drawerAdjustButton = document.querySelector(".inv-btn-full");
 
@@ -334,6 +687,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         adjustStockForm.addEventListener("submit", async (event) => {
             event.preventDefault();
 
+            if (!requireInventoryAdmin()) return;
+
             const itemId = Number(
                 document.getElementById("adjustStockItemId").value
             );
@@ -393,8 +748,153 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
     }
 
+    document.getElementById("equipmentTableBody")?.addEventListener("click", (event) => {
+    const statusButton = event.target.closest(
+        ".toggle-item-status-btn[data-item-id]"
+    );
+    if (!statusButton) return;
+
+    if (currentUserRole !== "Admin") {
+        alert("Only Admin users can change item status.");
+        return;
+    }
+
+    const itemId = Number(statusButton.dataset.itemId);
+    const item = inventoryItems.find(inv => Number(inv.item_id) === itemId);
+
+    if (!item) {
+        alert("Inventory item not found.");
+        return;
+    }
+
+    pendingStatusItemId = itemId;
+    pendingStatusValue = !item.is_active;
+
+    const modal = document.getElementById("confirmStatusModal");
+    document.getElementById("confirmStatusTitle").textContent =
+        pendingStatusValue ? "Activate Item" : "Deactivate Item";
+    document.getElementById("confirmStatusItemName").textContent = item.item_name;
+    document.getElementById("confirmStatusMessage").textContent =
+        pendingStatusValue
+            ? "Are you sure you want to activate this item?"
+            : "Are you sure you want to deactivate this item?";
+    document.getElementById("proceedConfirmStatusBtn").textContent =
+        pendingStatusValue ? "Activate" : "Deactivate";
+
+    modal?.classList.remove("hidden");
+});
+
+    // Inventory pagination
+    const paginationButtons = document.getElementById("inventoryPaginationButtons");
+
+    if (paginationButtons) {
+        paginationButtons.addEventListener("click", (event) => {
+            const button = event.target.closest(".inv-page-btn");
+
+            if (!button || button.disabled) return;
+
+            const selectedPage = Number(button.dataset.page);
+
+            if (!selectedPage) return;
+
+            currentInventoryPage = selectedPage;
+
+            applyInventoryFilters();
+        });
+    }
+
+    // Equipment asset actions
+    document.getElementById("equipmentTableBody").addEventListener("click", (event) => {
+        const viewButton = event.target.closest(".view-asset-btn");
+        const editButton = event.target.closest(".edit-asset-btn");
+        const statusButton = event.target.closest(".update-asset-status-btn");
+
+        if (viewButton) {
+            const assetId = viewButton.dataset.id;
+            viewEquipmentAsset(assetId);
+        }
+
+        if (editButton) {
+            const assetId = editButton.dataset.id;
+            editEquipmentAsset(assetId);
+        }
+
+        if (statusButton) {
+            const assetId = statusButton.dataset.id;
+            updateEquipmentAssetStatus(assetId);
+        }
+    });
+
+
+    // Equipment Asset Modal Controls
+    const equipmentAssetModal = document.getElementById("equipmentAssetModal");
+
+    document.getElementById("closeEquipmentAssetModalBtn")
+        .addEventListener("click", () => {
+            equipmentAssetModal.classList.add("hidden");
+        });
+
+    document.getElementById("cancelEquipmentAssetBtn")
+        .addEventListener("click", () => {
+            equipmentAssetModal.classList.add("hidden");
+        });
+
+        const equipmentAssetForm = document.getElementById("equipmentAssetForm");
+
+equipmentAssetForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+
+    if (equipmentAssetMode === "view") return;
+
+    if (currentUserRole !== "Admin") {
+        alert("Only administrators can update equipment assets.");
+        return;
+    }
+
+    const assetId = Number(
+        document.getElementById("equipmentAssetId").value
+    );
+
+    const condition = document.getElementById("equipmentAssetCondition").value;
+    const status = document.getElementById("equipmentAssetStatus").value;
+
+    const updatedAsset = equipmentAssetMode === "status"
+        ? { status }
+        : { condition, status };
+
+    const saveButton = document.getElementById("saveEquipmentAssetBtn");
+
+    saveButton.disabled = true;
+
+    const { error } = await supabase
+        .from("item_assets")
+        .update(updatedAsset)
+        .eq("asset_id", assetId);
+
+    saveButton.disabled = false;
+
+    if (error) {
+        console.error("Error updating equipment asset:", error.message);
+        alert("Failed to update equipment asset: " + error.message);
+        return;
+    }
+
+    alert("Equipment asset updated successfully!");
+
+    document.getElementById("equipmentAssetModal").classList.add("hidden");
+
+    await loadInventory();
+    await loadInventoryStats();
+});
 
 });
+
+function applyInventoryPermissions() {
+    document.body.classList.toggle(
+        "inventory-read-only",
+        !canManageInventory()
+    );
+}
 
 /* ========================================
    LOAD LOGGED-IN USER PROFILE
@@ -419,6 +919,8 @@ async function loadLoggedInUserProfile() {
         console.error("Error loading user profile:", error.message);
         return;
     }
+
+    currentUserRole = profile.role;
 
     const fullName = `${profile.first_name} ${profile.last_name}`;
     const initials = `${profile.first_name.charAt(0)}${profile.last_name.charAt(0)}`;
@@ -490,7 +992,6 @@ async function loadInventory() {
                 category_name
             )
         `)
-        .eq("is_active", true)
         .order("item_id");
 
     if (error) {
@@ -500,7 +1001,42 @@ async function loadInventory() {
 
     inventoryItems = data || [];
 
-    renderInventoryTable(inventoryItems);
+    // Load individual equipment assets
+    const { data: assetData, error: assetError } = await supabase
+        .from("item_assets")
+        .select(`
+            asset_id,
+            item_id,
+            asset_code,
+            condition,
+            status
+        `);
+
+    if (assetError) {
+        console.error("Error loading equipment assets:", assetError.message);
+        equipmentAssets = [];
+    } else {
+        equipmentAssets = assetData || [];
+    }
+
+    // Load rental costume details
+    const { data: costumeData, error: costumeError } = await supabase
+        .from("rental_costume_details")
+        .select(`
+            item_id,
+            size,
+            color,
+            rental_price
+        `);
+
+    if (costumeError) {
+        console.error("Error loading costume details:", costumeError.message);
+        costumeDetails = [];
+    } else {
+        costumeDetails = costumeData || [];
+    }
+
+    applyInventoryFilters();
 }
 
 /* Prevent database text from being interpreted as HTML */
@@ -532,38 +1068,102 @@ async function loadInventoryStats() {
         .eq("is_active", true);
 
     if (error) {
-        console.error("Error loading inventory statistics:", error.message);
+        console.error(
+            "Error loading inventory statistics:",
+            error.message
+        );
         return;
     }
 
     const totalItems = data.length;
 
-    const lowStock = data.filter(item =>
-        item.current_stock > 0 &&
-        item.current_stock <= item.minimum_stock
+    const reservedItems = data.filter(item =>
+        Number(item.reserved_stock) > 0
     ).length;
+
+    const lowStock = data.filter(item => {
+        const available =
+            Number(item.current_stock) -
+            Number(item.reserved_stock);
+
+        return available > 0 &&
+               available <= Number(item.minimum_stock);
+    }).length;
 
     const outOfStock = data.filter(item =>
-        item.current_stock <= 0
+        Number(item.current_stock) <= 0
     ).length;
 
-    const equipmentInUse = data.filter(item =>
-        item.item_categories?.category_name === "Equipment" &&
-        item.reserved_stock > 0
+    const equipmentInUse = equipmentAssets.filter(asset =>
+        String(asset.status || "").trim().toLowerCase() === "in use"
     ).length;
 
-    document.getElementById("totalItemsCount").textContent = totalItems;
-    document.getElementById("lowStockCount").textContent = lowStock;
-    document.getElementById("outOfStockCount").textContent = outOfStock;
-    document.getElementById("equipmentInUseCount").textContent = equipmentInUse;
+    document.getElementById(
+        "totalItemsCount"
+    ).textContent = totalItems;
 
-    console.log("Inventory statistics updated.");
+    document.getElementById(
+        "reservedItemsCount"
+    ).textContent = reservedItems;
+
+    document.getElementById(
+        "lowStockCount"
+    ).textContent = lowStock;
+
+    document.getElementById(
+        "outOfStockCount"
+    ).textContent = outOfStock;
+
+    document.getElementById(
+        "equipmentInUseCount"
+    ).textContent = equipmentInUse;
+
+
+}
+
+function getInventoryStockStatus(item) {
+    const total = Number(item.current_stock);
+    const reserved = Number(item.reserved_stock);
+    const available = total - reserved;
+
+    if (!item.is_active) {
+        return "Inactive";
+    }
+
+    if (total <= 0) {
+        return "Out of Stock";
+    }
+
+    if (reserved > 0 && available <= 0) {
+        return "Fully Reserved";
+    }
+
+    if (available <= Number(item.minimum_stock)) {
+        return "Low Stock";
+    }
+
+    return "In Stock";
+}
+
+function isPartiallyReserved(item) {
+    return item.is_active &&
+        Number(item.reserved_stock) > 0 &&
+        Number(item.current_stock) >
+        Number(item.reserved_stock);
 }
 
 function applyInventoryFilters() {
-    const searchInput = document.getElementById("inventorySearchInput");
-    const categoryFilter = document.getElementById("inventoryCategoryFilter");
-    const statusFilter = document.getElementById("inventoryStatusFilter");
+    const searchInput = document.getElementById(
+        "inventorySearchInput"
+    );
+
+    const categoryFilter = document.getElementById(
+        "inventoryCategoryFilter"
+    );
+
+    const statusFilter = document.getElementById(
+        "inventoryStatusFilter"
+    );
 
     const searchTerm = searchInput
         ? searchInput.value.trim().toLowerCase()
@@ -580,15 +1180,8 @@ function applyInventoryFilters() {
     const filteredItems = inventoryItems.filter(item => {
         const itemName = item.item_name.toLowerCase();
         const itemId = String(item.item_id);
-        const available = item.current_stock - item.reserved_stock;
 
-        let status = "In Stock";
-
-        if (available <= 0) {
-            status = "Out of Stock";
-        } else if (available <= item.minimum_stock) {
-            status = "Low Stock";
-        }
+        const status = getInventoryStockStatus(item);
 
         const matchesSearch =
             itemName.includes(searchTerm) ||
@@ -600,12 +1193,568 @@ function applyInventoryFilters() {
 
         const matchesStatus =
             !selectedStatus ||
-            status === selectedStatus;
+            (
+                selectedStatus === "Partially Reserved"
+                    ? isPartiallyReserved(item)
+                    : status === selectedStatus
+            );
 
-        return matchesSearch && matchesCategory && matchesStatus;
+        return matchesSearch &&
+               matchesCategory &&
+               matchesStatus;
     });
 
-    renderInventoryTable(filteredItems);
+    currentInventoryCategory = selectedCategory;
+
+    renderSelectedInventoryTable(filteredItems);
+}
+
+function renderSelectedInventoryTable(data) {
+    const generalTable = document.getElementById("generalInventoryTable");
+    const equipmentTable = document.getElementById("equipmentInventoryTable");
+    const costumeTable = document.getElementById("costumeInventoryTable");
+
+    // All Inventory or Consumable Supplies
+    if (
+        !currentInventoryCategory ||
+        currentInventoryCategory === "1"
+    ) {
+        generalTable.hidden = false;
+        equipmentTable.hidden = true;
+        costumeTable.hidden = true;
+
+        renderInventoryTable(data);
+        return;
+    }
+
+    // Equipment
+    if (currentInventoryCategory === "2") {
+        generalTable.hidden = true;
+        equipmentTable.hidden = false;
+        costumeTable.hidden = true;
+
+        renderEquipmentTable(data);
+        return;
+    }
+
+    // Rental Costumes
+    if (currentInventoryCategory === "3") {
+        generalTable.hidden = true;
+        equipmentTable.hidden = true;
+        costumeTable.hidden = false;
+
+        renderCostumeTable(data);
+    }
+}
+
+function renderEquipmentTable(data) {
+    const tableBody = document.getElementById("equipmentTableBody");
+    if (!tableBody) return;
+
+    const itemIds = data.map(item => String(item.item_id));
+
+    const filteredAssets = equipmentAssets.filter(asset =>
+        itemIds.includes(String(asset.item_id))
+    ).sort((a, b) => Number(a.asset_id) - Number(b.asset_id));
+
+    const paginatedAssets = paginateInventory(filteredAssets);
+
+    if (filteredAssets.length === 0) {
+        tableBody.innerHTML = `
+            <tr>
+                <td colspan="6" class="text-center">
+                    No equipment assets found.
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    tableBody.innerHTML = paginatedAssets.map(asset => {
+        const item = data.find(
+            inventoryItem =>
+                String(inventoryItem.item_id) === String(asset.item_id)
+        );
+
+        const isItemActive = item ? item.is_active !== false : true;
+        const statusText = asset.status || "Unknown";
+        const normalizedStatus = statusText.trim().toLowerCase();
+        const available = Number(item?.current_stock || 0) - Number(item?.reserved_stock || 0);
+
+        let statusClass = "inventory-status-maintenance";
+        if (normalizedStatus === "available" || normalizedStatus === "in stock") {
+            statusClass = "inventory-status-available";
+        } else if (normalizedStatus === "in use" || normalizedStatus === "rented") {
+            statusClass = "inventory-status-in-use";
+        } else if (normalizedStatus === "damaged" || normalizedStatus === "out of stock") {
+            statusClass = "inventory-status-out-of-stock";
+        }
+
+        return `
+            <tr class="${!isItemActive ? "row-inactive" : ""}">
+                <td class="cell-id">
+                    <div class="item-id-cell">
+                        <span>#${escapeHTML(asset.item_id)}</span>
+                        <button
+                            type="button"
+                            class="view-asset-btn view-item-btn"
+                            data-id="${escapeHTML(asset.asset_id)}"
+                            aria-label="View ${escapeHTML(asset.asset_code)}"
+                            title="View Asset"
+                        >
+                            <svg aria-hidden="true"
+                                width="15" height="15"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.7"
+                                stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/>
+                                <circle cx="12" cy="12" r="2.5"/>
+                            </svg>
+                        </button>
+                    </div>
+                </td>
+
+                <td>
+                    <div class="item-name-cell">
+                        <span class="item-box-icon">
+                            <svg aria-hidden="true"
+                                width="14" height="14"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.7"
+                                stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <path d="m3 7 9-4 9 4-9 4-9-4Z"/>
+                                <path d="m3 7 9 4 9-4v10l-9 4-9-4V7ZM12 11v10"/>
+                            </svg>
+                        </span>
+                        <span class="item-title">
+                            ${escapeHTML(item ? item.item_name : "Unknown Item")}
+                        </span>
+                    </div>
+                </td>
+
+                <td class="cell-muted">
+                    ${escapeHTML(asset.asset_code)}
+                </td>
+
+                <td class="cell-muted">
+                    ${escapeHTML(asset.condition)}
+                </td>
+
+                <td>
+                    <div class="inv-status-stack">
+                        <span class="inventory-status ${statusClass}">
+                            ${escapeHTML(statusText)}
+                        </span>
+
+                        ${renderItemShortageIndicator(item.item_id)}
+
+                        ${item.reserved_stock > 0 ? `
+                            <span class="inv-reservation-label">
+                                ${available <= 0
+                                    ? "Fully Reserved"
+                                    : "Partially Reserved"}
+                            </span>
+                        ` : ""}
+                    </div>
+                </td>
+
+                <td class="cell-view">
+                    <div class="inventory-actions">
+                        <button
+                            type="button"
+                            class="edit-asset-btn edit-item-btn"
+                            data-id="${escapeHTML(asset.asset_id)}"
+                            ${!isItemActive ? "disabled" : ""}
+                            aria-label="Edit ${escapeHTML(asset.asset_code)}"
+                            title="Edit Asset"
+                        >
+                            <svg aria-hidden="true"
+                                width="15" height="15"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.7"
+                                stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <path d="M12 20h9" />
+                                <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" />
+                            </svg>
+                        </button>
+
+                        <button
+                            type="button"
+                            class="update-asset-status-btn toggle-item-status-btn is-active"
+                            data-id="${escapeHTML(asset.asset_id)}"
+                            ${!isItemActive ? "disabled" : ""}
+                            title="Update Asset Status"
+                        >
+                            Update Status
+                        </button>
+
+                        <button
+                            type="button"
+                            class="toggle-item-status-btn ${isItemActive ? "is-active" : "is-inactive"}"
+                            data-item-id="${escapeHTML(asset.item_id)}"
+                            aria-label="${isItemActive ? "Deactivate" : "Activate"} ${escapeHTML(item ? item.item_name : asset.asset_code)}"
+                            title="${isItemActive ? "Deactivate Item" : "Activate Item"}"
+                        >
+                            ${isItemActive ? "Deactivate" : "Activate"}
+                        </button>
+                    </div>
+                </td>
+            </tr>
+        `;
+    }).join("");
+}
+
+function openEquipmentAssetModal(assetId, mode) {
+    if (mode !== "view" && !requireInventoryAdmin()) {
+        return;
+    }
+
+    const asset = equipmentAssets.find(
+        a => Number(a.asset_id) === Number(assetId)
+    );
+
+    if (!asset) {
+        alert("Equipment asset not found.");
+        return;
+    }
+
+    const item = inventoryItems.find(
+        i => Number(i.item_id) === Number(asset.item_id)
+    );
+
+    if (!item) {
+        alert("Inventory item not found.");
+        return;
+    }
+
+    equipmentAssetMode = mode;
+
+    document.getElementById("equipmentAssetId").value = asset.asset_id;
+    document.getElementById("equipmentAssetItemName").value = item.item_name;
+    document.getElementById("equipmentAssetCode").value = asset.asset_code;
+    document.getElementById("equipmentAssetCondition").value = asset.condition;
+    document.getElementById("equipmentAssetStatus").value = asset.status;
+
+    const condition = document.getElementById("equipmentAssetCondition");
+    const status = document.getElementById("equipmentAssetStatus");
+    const saveButton = document.getElementById("saveEquipmentAssetBtn");
+    const title = document.getElementById("equipmentAssetModalTitle");
+
+    condition.disabled = mode === "view" || mode === "status";
+    status.disabled = mode === "view";
+    saveButton.hidden = mode === "view";
+
+    if (mode === "view") {
+        title.textContent = "Equipment Asset Details";
+    } else if (mode === "status") {
+        title.textContent = "Update Equipment Status";
+    } else {
+        title.textContent = "Edit Equipment Asset";
+    }
+
+    document.getElementById("equipmentAssetModal").classList.remove("hidden");
+}
+
+function viewEquipmentAsset(assetId) {
+    openEquipmentAssetModal(assetId, "view");
+}
+
+function editEquipmentAsset(assetId) {
+    openEquipmentAssetModal(assetId, "edit");
+}
+
+function updateEquipmentAssetStatus(assetId) {
+    openEquipmentAssetModal(assetId, "status");
+}
+
+
+function renderCostumeTable(data) {
+    const tableBody = document.getElementById("costumeTableBody");
+    if (!tableBody) return;
+
+    const itemIds = data.map(item => String(item.item_id));
+
+    const filteredCostumes = costumeDetails.filter(costume =>
+        itemIds.includes(String(costume.item_id))
+    ).sort((a, b) => Number(a.item_id) - Number(b.item_id));
+
+    const paginatedCostumes = paginateInventory(filteredCostumes);
+
+    if (filteredCostumes.length === 0) {
+        tableBody.innerHTML = `
+            <tr>
+                <td colspan="10" class="text-center">
+                    No rental costume details found.
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    tableBody.innerHTML = paginatedCostumes.map(costume => {
+        const item = data.find(
+            inventoryItem =>
+                String(inventoryItem.item_id) === String(costume.item_id)
+        );
+
+        if (!item) return "";
+
+        const available = item.current_stock - item.reserved_stock;
+        const isLowOrOut = available <= item.minimum_stock;
+
+        const status = getInventoryStockStatus(item);
+
+        const statusClasses = {
+            "In Stock": "inventory-status-available",
+            "Low Stock": "inventory-status-low-stock",
+            "Out of Stock": "inventory-status-out-of-stock",
+            "Fully Reserved": "inventory-status-fully-reserved",
+            "Inactive": "inventory-status-inactive"
+        };
+
+        const rowClasses = {
+            "In Stock": "",
+            "Low Stock": "row-low-stock",
+            "Out of Stock": "row-out-of-stock",
+            "Fully Reserved": "row-fully-reserved",
+            "Inactive": "row-inactive"
+        };
+
+        const statusClass = statusClasses[status];
+        const rowClass = rowClasses[status];
+
+        return `
+            <tr class="${rowClass}">
+                <td class="cell-id">
+                    <div class="item-id-cell">
+                        <span>#${item.item_id}</span>
+                        <button
+                            type="button"
+                            class="view-item-btn"
+                            data-item-id="${item.item_id}"
+                            aria-label="View ${escapeHTML(item.item_name)}"
+                            title="View Item"
+                        >
+                            <svg aria-hidden="true"
+                                width="15" height="15"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.7"
+                                stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/>
+                                <circle cx="12" cy="12" r="2.5"/>
+                            </svg>
+                        </button>
+                    </div>
+                </td>
+
+                <td>
+                    <div class="item-name-cell">
+                        <span class="item-box-icon">
+                            <svg aria-hidden="true"
+                                width="14" height="14"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.7"
+                                stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <path d="m3 7 9-4 9 4-9 4-9-4Z"/>
+                                <path d="m3 7 9 4 9-4v10l-9 4-9-4V7ZM12 11v10"/>
+                            </svg>
+                        </span>
+                        <span class="item-title">
+                            ${escapeHTML(item.item_name)}
+                        </span>
+                    </div>
+                </td>
+
+                <td class="cell-muted">
+                    ${escapeHTML(costume.size || "-")}
+                </td>
+
+                <td class="cell-muted">
+                    ${escapeHTML(costume.color || "-")}
+                </td>
+
+                <td class="cell-qty text-center qty-normal">
+                    ${Number(item.current_stock)}
+                </td>
+
+                <td class="text-center">
+                    <span class="inv-reserved-qty ${item.reserved_stock > 0 ? "has-reservation" : "no-reservation"}">
+                        ${Number(item.reserved_stock)}
+                    </span>
+                </td>
+
+                <td class="cell-qty text-center ${isLowOrOut ? "qty-alert" : "qty-normal"}">
+                    ${available}
+                </td>
+
+                <td class="cell-muted">
+                    ₱${Number(costume.rental_price).toFixed(2)}
+                </td>
+
+                <td>
+                    <div class="inv-status-stack">
+                        <span class="inventory-status ${statusClass}">
+                            ${status}
+                        </span>
+
+                        ${renderItemShortageIndicator(item.item_id)}
+
+                        ${isPartiallyReserved(item) ? `
+                            <span class="inv-reservation-label">
+                                Partially Reserved
+                            </span>
+                        ` : ""}
+                    </div>
+                </td>
+
+                <td class="cell-view">
+                    <div class="inventory-actions">
+                        <button
+                            type="button"
+                            class="adjust-stock-btn"
+                            ${!item.is_active ? "disabled" : ""}
+                            data-item-id="${item.item_id}"
+                            aria-label="Adjust stock for ${escapeHTML(item.item_name)}"
+                            title="Adjust Stock"
+                        >
+                            <svg aria-hidden="true"
+                                width="15" height="15"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.7"
+                                stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <path d="M12 5v14" />
+                                <path d="M5 12h14" />
+                            </svg>
+                        </button>
+
+                        <button
+                            type="button"
+                            class="edit-item-btn"
+                            ${!item.is_active ? "disabled" : ""}
+                            data-item-id="${item.item_id}"
+                            aria-label="Edit ${escapeHTML(item.item_name)}"
+                            title="Edit Item"
+                        >
+                            <svg aria-hidden="true"
+                                width="15" height="15"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.7"
+                                stroke-linecap="round"
+                                stroke-linejoin="round">
+                                <path d="M12 20h9" />
+                                <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" />
+                            </svg>
+                        </button>
+
+                        <button
+                            type="button"
+                            class="toggle-item-status-btn ${item.is_active ? "is-active" : "is-inactive"}"
+                            data-item-id="${item.item_id}"
+                            aria-label="${item.is_active ? "Deactivate" : "Activate"} ${escapeHTML(item.item_name)}"
+                            title="${item.is_active ? "Deactivate Item" : "Activate Item"}"
+                        >
+                            ${item.is_active ? "Deactivate" : "Activate"}
+                        </button>
+                    </div>
+                </td>
+            </tr>
+        `;
+    }).join("");
+}
+
+function paginateInventory(data) {
+    const paginationInfo = document.getElementById(
+        "inventoryPaginationInfo"
+    );
+
+    const paginationButtons = document.getElementById(
+        "inventoryPaginationButtons"
+    );
+
+    const totalItems = data.length;
+
+    const totalPages = Math.max(
+        1,
+        Math.ceil(totalItems / inventoryItemsPerPage)
+    );
+
+    currentInventoryPage = Math.max(
+        1,
+        Math.min(currentInventoryPage, totalPages)
+    );
+
+    const startIndex =
+        (currentInventoryPage - 1) * inventoryItemsPerPage;
+
+    const endIndex = Math.min(
+        startIndex + inventoryItemsPerPage,
+        totalItems
+    );
+
+    if (paginationInfo) {
+        paginationInfo.textContent =
+            `Showing ${totalItems === 0 ? 0 : startIndex + 1}–${endIndex} of ${totalItems} inventory items`;
+    }
+
+    if (paginationButtons) {
+        let buttonsHTML = `
+            <button
+                type="button"
+                class="inv-page-btn"
+                data-page="${currentInventoryPage - 1}"
+                ${currentInventoryPage === 1 ? "disabled" : ""}
+            >
+                Previous
+            </button>
+        `;
+
+        for (let page = 1; page <= totalPages; page++) {
+            buttonsHTML += `
+                <button
+                    type="button"
+                    class="inv-page-btn ${page === currentInventoryPage ? "active" : ""}"
+                    data-page="${page}"
+                >
+                    ${page}
+                </button>
+            `;
+        }
+
+        buttonsHTML += `
+            <button
+                type="button"
+                class="inv-page-btn"
+                data-page="${currentInventoryPage + 1}"
+                ${currentInventoryPage === totalPages ? "disabled" : ""}
+            >
+                Next
+            </button>
+        `;
+
+        paginationButtons.innerHTML = buttonsHTML;
+    }
+
+    return data.slice(startIndex, endIndex);
 }
 
 function renderInventoryTable(data) {
@@ -613,10 +1762,82 @@ function renderInventoryTable(data) {
 
     if (!tableBody) return;
 
+    const paginationInfo = document.getElementById("inventoryPaginationInfo");
+    const paginationButtons = document.getElementById("inventoryPaginationButtons");
+
+    // Pagination calculations
+    const totalItems = data ? data.length : 0;
+
+    const totalPages = Math.max(
+        1,
+        Math.ceil(totalItems / inventoryItemsPerPage)
+    );
+
+    currentInventoryPage = Math.min(currentInventoryPage, totalPages);
+
+    const startIndex = (currentInventoryPage - 1) * inventoryItemsPerPage;
+
+    const endIndex = Math.min(
+        startIndex + inventoryItemsPerPage,
+        totalItems
+    );
+
+    const pageItems = data
+        ? data.slice(startIndex, endIndex)
+        : [];
+
+    // Update pagination information
+    if (paginationInfo) {
+        const showingStart = totalItems === 0 ? 0 : startIndex + 1;
+
+        paginationInfo.textContent =
+            `Showing ${showingStart}-${endIndex} of ${totalItems} inventory items`;
+    }
+
+    // Generate pagination buttons
+    if (paginationButtons) {
+        let buttonsHTML = `
+            <button
+                type="button"
+                class="inv-page-btn"
+                data-page="${currentInventoryPage - 1}"
+                ${currentInventoryPage === 1 ? "disabled" : ""}
+            >
+                Previous
+            </button>
+        `;
+
+        for (let page = 1; page <= totalPages; page++) {
+            buttonsHTML += `
+                <button
+                    type="button"
+                    class="inv-page-btn ${page === currentInventoryPage ? "active" : ""}"
+                    data-page="${page}"
+                >
+                    ${page}
+                </button>
+            `;
+        }
+
+        buttonsHTML += `
+            <button
+                type="button"
+                class="inv-page-btn"
+                data-page="${currentInventoryPage + 1}"
+                ${currentInventoryPage === totalPages ? "disabled" : ""}
+            >
+                Next
+            </button>
+        `;
+
+        paginationButtons.innerHTML = buttonsHTML;
+    }
+
+    // Empty inventory check
     if (!data || data.length === 0) {
         tableBody.innerHTML = `
             <tr>
-                <td colspan="8" class="text-center">
+                <td colspan="10" class="text-center">
                     No inventory items found.
                 </td>
             </tr>
@@ -624,23 +1845,31 @@ function renderInventoryTable(data) {
         return;
     }
 
-    tableBody.innerHTML = data.map(item => {
+    // Render current page only
+    tableBody.innerHTML = pageItems.map(item => {
         const available = item.current_stock - item.reserved_stock;
         const isLowOrOut = available <= item.minimum_stock;
 
-        let status = "In Stock";
-        let statusClass = "inventory-status-available";
-        let rowClass = "";
+        const status = getInventoryStockStatus(item);
 
-        if (available <= 0) {
-            status = "Out of Stock";
-            statusClass = "inventory-status-out-of-stock";
-            rowClass = "row-out-of-stock";
-        } else if (available <= item.minimum_stock) {
-            status = "Low Stock";
-            statusClass = "inventory-status-low-stock";
-            rowClass = "row-low-stock";
-        }
+        const statusClasses = {
+            "In Stock": "inventory-status-available",
+            "Low Stock": "inventory-status-low-stock",
+            "Out of Stock": "inventory-status-out-of-stock",
+            "Fully Reserved": "inventory-status-fully-reserved",
+            "Inactive": "inventory-status-inactive"
+        };
+
+        const rowClasses = {
+            "In Stock": "",
+            "Low Stock": "row-low-stock",
+            "Out of Stock": "row-out-of-stock",
+            "Fully Reserved": "row-fully-reserved",
+            "Inactive": "row-inactive"
+        };
+
+        const statusClass = statusClasses[status];
+        const rowClass = rowClasses[status];
 
         const category = item.item_categories?.category_name || "Uncategorized";
 
@@ -696,6 +1925,16 @@ function renderInventoryTable(data) {
                     ${escapeHTML(category)}
                 </td>
 
+                <td class="cell-qty text-center qty-normal">
+                    ${Number(item.current_stock)}
+                </td>
+
+                <td class="text-center">
+                    <span class="inv-reserved-qty ${item.reserved_stock > 0 ? "has-reservation" : "no-reservation"}">
+                        ${Number(item.reserved_stock)}
+                    </span>
+                </td>
+
                 <td class="cell-qty text-center ${isLowOrOut ? "qty-alert" : "qty-normal"}">
                     ${available}
                 </td>
@@ -709,9 +1948,19 @@ function renderInventoryTable(data) {
                 </td>
 
                 <td>
-                    <span class="inventory-status ${statusClass}">
-                        ${status}
-                    </span>
+                    <div class="inv-status-stack">
+                        <span class="inventory-status ${statusClass}">
+                            ${status}
+                        </span>
+
+                        ${renderItemShortageIndicator(item.item_id)}
+
+                        ${isPartiallyReserved(item) ? `
+                            <span class="inv-reservation-label">
+                                Partially Reserved
+                            </span>
+                        ` : ""}
+                    </div>
                 </td>
 
                 <td class="cell-view">
@@ -720,6 +1969,7 @@ function renderInventoryTable(data) {
                         <button
                             type="button"
                             class="adjust-stock-btn"
+                            ${!item.is_active ? "disabled" : ""}
                             data-item-id="${item.item_id}"
                             aria-label="Adjust stock for ${escapeHTML(item.item_name)}"
                             title="Adjust Stock"
@@ -740,6 +1990,7 @@ function renderInventoryTable(data) {
                         <button
                             type="button"
                             class="edit-item-btn"
+                            ${!item.is_active ? "disabled" : ""}
                             data-item-id="${item.item_id}"
                             aria-label="Edit ${escapeHTML(item.item_name)}"
                             title="Edit Item"
@@ -756,14 +2007,25 @@ function renderInventoryTable(data) {
                                 <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" />
                             </svg>
                         </button>
+
+                        <button
+                            type="button"
+                            class="toggle-item-status-btn ${item.is_active ? "is-active" : "is-inactive"}"
+                            data-item-id="${item.item_id}"
+                            aria-label="${item.is_active ? "Deactivate" : "Activate"} ${escapeHTML(item.item_name)}"
+                            title="${item.is_active ? "Deactivate Item" : "Activate Item"}"
+                        >
+                            ${item.is_active ? "Deactivate" : "Activate"}
+                        </button>
                     </div>
                 </td>
             </tr>
         `;
     }).join("");
 
-    console.log("Inventory table rendered:", data.length, "items");
+
 }
+
 
 /* ========================================
    VIEW INVENTORY ITEM DETAILS
@@ -781,16 +2043,17 @@ async function openItemDetails(itemId) {
 
     const available = item.current_stock - item.reserved_stock;
 
-    let status = "In Stock";
-    let statusClass = "inventory-status-available";
+    const status = getInventoryStockStatus(item);
 
-    if (available <= 0) {
-        status = "Out of Stock";
-        statusClass = "inventory-status-out-of-stock";
-    } else if (available <= item.minimum_stock) {
-        status = "Low Stock";
-        statusClass = "inventory-status-low-stock";
-    }
+    const statusClasses = {
+        "In Stock": "inventory-status-available",
+        "Low Stock": "inventory-status-low-stock",
+        "Out of Stock": "inventory-status-out-of-stock",
+        "Fully Reserved": "inventory-status-fully-reserved",
+        "Inactive": "inventory-status-inactive"
+    };
+
+    const statusClass = statusClasses[status];
 
     const setText = (id, value) => {
         const element = document.getElementById(id);
@@ -807,7 +2070,31 @@ async function openItemDetails(itemId) {
     setText("drawerMinimumStock", `${item.minimum_stock} ${item.unit}`);
     setText("drawerUnitCost", `₱${Number(item.unit_cost).toFixed(2)}`);
     setText("drawerTotalStock", `${item.current_stock} ${item.unit}`);
+    setText("drawerReservedStock", `${item.reserved_stock} ${item.unit}`);
     setText("drawerItemDescription", item.description || "No description provided.");
+
+    // Display Rental Costume Specific Details
+    const costumeSection = document.getElementById("drawerCostumeDetails");
+
+    const isCostume =
+        item.item_categories?.category_name === "Rental Costumes";
+
+    const costume = costumeDetails.find(
+        detail => Number(detail.item_id) === Number(item.item_id)
+    );
+
+    if (costumeSection) {
+        costumeSection.hidden = !isCostume || !costume;
+    }
+
+    if (isCostume && costume) {
+        setText("drawerCostumeSize", costume.size || "-");
+        setText("drawerCostumeColor", costume.color || "-");
+        setText(
+            "drawerRentalPrice",
+            `₱${Number(costume.rental_price || 0).toFixed(2)}`
+        );
+    }
 
     const statusElement = document.getElementById("drawerItemStatus");
 
@@ -822,20 +2109,711 @@ async function openItemDetails(itemId) {
         drawer.classList.remove("hidden");
     }
 
+    loadItemReservations(item);
+    renderDrawerShortages(item);
     await loadItemMovementHistory(itemId);
+}
+
+let reservationRequestVersion = 0;
+
+async function loadItemReservations(item) {
+
+    const requestVersion = ++reservationRequestVersion;
+
+    const list = document.getElementById(
+        "drawerReservationList"
+    );
+
+    const count = document.getElementById(
+        "drawerReservationCount"
+    );
+
+    const percentage = document.getElementById(
+        "drawerReservationPercentage"
+    );
+
+    const progress = document.getElementById(
+        "drawerReservationProgress"
+    );
+
+    const summary = document.getElementById(
+        "drawerReservationSummary"
+    );
+
+    const totalStock = Number(item.current_stock) || 0;
+
+    const reservedStock = Number(item.reserved_stock) || 0;
+
+    const reservedPercentage = totalStock > 0
+        ? Math.round((reservedStock / totalStock) * 100)
+        : 0;
+
+    percentage.textContent = `${reservedPercentage}%`;
+
+    progress.style.width =
+        `${Math.min(100, Math.max(0, reservedPercentage))}%`;
+
+    summary.textContent =
+        `${reservedStock} of ${totalStock} ${item.unit} reserved`;
+
+    count.textContent = "—";
+
+    list.innerHTML = `
+        <p class="inv-reservation-empty">
+            Loading reservations...
+        </p>
+    `;
+
+    if (reservedStock <= 0) {
+
+        count.textContent = "0";
+
+        list.innerHTML = `
+            <div class="inv-reservation-empty">
+                <strong>No active reservations</strong>
+                <p>This item has no recorded reserved stock.</p>
+            </div>
+        `;
+
+        return;
+    }
+
+    const { data, error } = await supabase
+        .from("stock_reservations")
+        .select(`
+            reservation_id,
+            reserved_quantity,
+            reservation_status,
+            reserved_at,
+
+            requisition_items (
+                requisition_item_id,
+                requested_quantity,
+                approved_quantity,
+                shortage_quantity,
+
+                requisitions (
+                    requisition_id,
+                    requisition_number,
+                    status,
+
+                    users (
+                        department
+                    )
+                )
+            )
+        `)
+        .eq("item_id", item.item_id)
+        .eq("reservation_status", "Active")
+        .order("reserved_at", {
+            ascending: false
+        });
+
+    // Prevent an older request from overwriting
+    // the currently selected item's reservations.
+
+    if (requestVersion !== reservationRequestVersion) {
+        return;
+    }
+
+    if (error) {
+
+        console.error(
+            "Error loading reservations:",
+            error.message
+        );
+
+        list.innerHTML = `
+            <div class="inv-reservation-empty">
+                <strong>Unable to load reservations</strong>
+                <p>Please refresh and try again.</p>
+            </div>
+        `;
+
+        return;
+    }
+
+    const reservations = data || [];
+
+    count.textContent = reservations.length;
+
+    if (reservations.length === 0) {
+
+        list.innerHTML = `
+            <div class="inv-reservation-empty">
+                <strong>Reservation details unavailable</strong>
+                <p>
+                    This item has reserved stock, but no
+                    reservation records are visible to your account.
+                </p>
+            </div>
+        `;
+
+        return;
+    }
+
+    const visibleReserved = reservations.reduce(
+        (sum, reservation) =>
+            sum + Number(reservation.reserved_quantity),
+        0
+    );
+
+    list.innerHTML = reservations.map(reservation => {
+
+        const requisitionItem =
+            reservation.requisition_items;
+
+        const requisition =
+            requisitionItem?.requisitions;
+
+        const requisitionNumber =
+            requisition?.requisition_number ||
+            "Restricted Requisition";
+
+        const department =
+            requisition?.users?.department ||
+            "Department unavailable";
+
+        const reservedDate = new Date(
+            reservation.reserved_at
+        ).toLocaleDateString("en-PH", {
+            month: "short",
+            day: "numeric",
+            year: "numeric"
+        });
+
+        const shortage =
+            requisitionItem
+                ? Number(requisitionItem.shortage_quantity)
+                : null;
+
+        return `
+            <article class="inv-reservation-card">
+
+                <div class="inv-reservation-card-top">
+
+                    <div>
+
+                        <p class="inv-reservation-number">
+                            ${escapeHTML(requisitionNumber)}
+                        </p>
+
+                        <p class="inv-reservation-department">
+                            ${escapeHTML(department)}
+                        </p>
+
+                    </div>
+
+                    <span class="inv-reservation-active">
+                        Active
+                    </span>
+
+                </div>
+
+                <div class="inv-reservation-card-grid">
+
+                    <div>
+                        <span>Requested</span>
+                        <strong>
+                            ${requisitionItem
+                                ? Number(requisitionItem.requested_quantity)
+                                : "—"}
+                        </strong>
+                    </div>
+
+                    <div>
+                        <span>Reserved</span>
+                        <strong class="inv-reservation-gold">
+                            ${Number(reservation.reserved_quantity)}
+                        </strong>
+                    </div>
+
+                    <div>
+                        <span>Shortage</span>
+                        <strong class="${shortage > 0
+                            ? "inv-reservation-danger"
+                            : ""}">
+                            ${shortage === null ? "—" : shortage}
+                        </strong>
+                    </div>
+
+                </div>
+
+                <div class="inv-reservation-card-footer">
+
+                    <span>
+                        Reserved ${escapeHTML(reservedDate)}
+                    </span>
+
+                    <span>
+                        ${escapeHTML(item.unit)}
+                    </span>
+
+                </div>
+
+                ${shortage > 0 ? `
+                    <div class="inv-reservation-warning">
+                        Recorded shortage: ${shortage}
+                        ${escapeHTML(item.unit)}
+                    </div>
+                ` : ""}
+
+            </article>
+        `;
+
+    }).join("");
+
+    if (visibleReserved < reservedStock) {
+
+        const note = document.createElement("p");
+
+        note.className = "inv-reservation-access-note";
+
+        note.textContent =
+            "Some reservation details may be restricted " +
+            "to authorized users.";
+
+        list.appendChild(note);
+
+    } else if (visibleReserved > reservedStock) {
+
+        const note = document.createElement("p");
+
+        note.className = "inv-reservation-access-note";
+
+        note.textContent =
+            "Reservation totals differ from inventory stock. " +
+            "Refresh or contact the administrator.";
+
+        list.appendChild(note);
+    }
+}
+
+async function loadInventoryShortages() {
+    const requestVersion = ++shortageRequestVersion;
+
+    shortageDataLoaded = false;
+    inventoryShortages = [];
+
+    const { data, error } = await supabase
+        .from("requisition_items")
+        .select(`
+            requisition_item_id,
+            item_id,
+            requested_quantity,
+            approved_quantity,
+            available_quantity,
+            shortage_quantity,
+
+            items!inner (
+                item_id,
+                item_name,
+                unit,
+                current_stock,
+                reserved_stock,
+                is_active
+            ),
+
+            requisitions!inner (
+                requisition_id,
+                requisition_number,
+                status,
+                approval_date
+            ),
+
+            stock_reservations (
+                reservation_id,
+                reserved_quantity,
+                reservation_status
+            )
+        `)
+        .eq("requisitions.status", "Approved")
+        .gt("shortage_quantity", 0)
+        .order("requisition_item_id", {
+            ascending: false
+        });
+
+    if (requestVersion !== shortageRequestVersion) {
+        return;
+    }
+
+    if (error) {
+        console.error(
+            "Failed to load inventory shortages:",
+            error
+        );
+
+        return;
+    }
+
+    inventoryShortages = (data || []).map(record => {
+        const approved = Number(
+            record.approved_quantity || 0
+        );
+
+        const shortage = Number(
+            record.shortage_quantity || 0
+        );
+
+        const reservations =
+            record.stock_reservations || [];
+
+        const actualReserved = reservations
+            .filter(reservation =>
+                reservation.reservation_status === "Active"
+            )
+            .reduce((total, reservation) =>
+                total + Number(
+                    reservation.reserved_quantity || 0
+                ),
+                0
+            );
+
+        const expectedReserved = Math.max(
+            approved - shortage,
+            0
+        );
+
+        const needsVerification =
+            approved <= 0 ||
+            shortage > approved ||
+            actualReserved !== expectedReserved ||
+            !record.items?.is_active;
+
+        return {
+            requisitionItemId:
+                record.requisition_item_id,
+
+            requisitionId:
+                record.requisitions?.requisition_id,
+
+            requisitionNumber:
+                record.requisitions?.requisition_number,
+
+            approvalDate:
+                record.requisitions?.approval_date,
+
+            itemId:
+                record.item_id,
+
+            itemName:
+                record.items?.item_name || "Unknown Item",
+
+            unit:
+                record.items?.unit || "units",
+
+            currentStock:
+                Number(record.items?.current_stock || 0),
+
+            totalReservedStock:
+                Number(record.items?.reserved_stock || 0),
+
+            availableStock:
+                Math.max(
+                    Number(record.items?.current_stock || 0) -
+                    Number(record.items?.reserved_stock || 0),
+                    0
+                ),
+
+            requested:
+                Number(record.requested_quantity || 0),
+
+            approved,
+
+            actualReserved,
+
+            shortage,
+
+            needsVerification,
+
+            status: needsVerification
+                ? "Needs Verification"
+                : "Recorded Shortage"
+        };
+    });
+
+    await loadShortagePurchaseAllocations(
+        requestVersion
+    );
+
+    if (requestVersion !== shortageRequestVersion) {
+        return;
+    }
+
+    shortageDataLoaded = true;
+    applyInventoryFilters();
+
+
+
+
+}
+
+async function loadShortagePurchaseAllocations(
+    requestVersion
+) {
+    const records = inventoryShortages;
+
+    records.forEach(record => {
+        record.allocatedQuantity = null;
+        record.unallocatedQuantity = null;
+        record.allocationStatus = "Unavailable";
+    });
+
+    const {
+        data: canView,
+        error: permissionError
+    } = await supabase.rpc(
+        "can_view_purchase_allocations"
+    );
+
+    if (requestVersion !== shortageRequestVersion) {
+        return;
+    }
+
+    if (permissionError) {
+        console.warn(
+            "Allocation permission check failed:",
+            permissionError
+        );
+        return;
+    }
+
+    if (canView !== true) {
+        records.forEach(record => {
+            record.allocationStatus = "Restricted";
+        });
+
+        return;
+    }
+
+    if (records.length === 0) {
+        return;
+    }
+
+    const requisitionItemIds = records.map(
+        record => record.requisitionItemId
+    );
+
+    const { data, error } = await supabase
+        .from("purchase_order_requisition_items")
+        .select(`
+            requisition_item_id,
+            quantity_allocated,
+            allocation_status
+        `)
+        .in(
+            "requisition_item_id",
+            requisitionItemIds
+        )
+        .eq("allocation_status", "Active");
+
+    if (requestVersion !== shortageRequestVersion) {
+        return;
+    }
+
+    if (error) {
+        console.error(
+            "Failed to load purchase allocations:",
+            error
+        );
+        return;
+    }
+
+    const allocationMap = new Map();
+
+    (data || []).forEach(allocation => {
+        const key = String(
+            allocation.requisition_item_id
+        );
+
+        const quantity = Number(
+            allocation.quantity_allocated || 0
+        );
+
+        allocationMap.set(
+            key,
+            (allocationMap.get(key) || 0) + quantity
+        );
+    });
+
+    records.forEach(record => {
+        const allocated = allocationMap.get(
+            String(record.requisitionItemId)
+        ) || 0;
+
+        record.allocatedQuantity = allocated;
+
+        record.unallocatedQuantity = Math.max(
+            record.shortage - allocated,
+            0
+        );
+
+        if (allocated > record.shortage) {
+            record.allocationStatus =
+                "Allocation Mismatch";
+
+            record.needsVerification = true;
+            record.status = "Needs Verification";
+
+        } else if (allocated === record.shortage) {
+            record.allocationStatus =
+                "Fully Allocated";
+
+        } else if (allocated > 0) {
+            record.allocationStatus =
+                "Partially Allocated";
+
+        } else {
+            record.allocationStatus =
+                "Not Allocated";
+        }
+    });
+}
+
+function getItemShortages(itemId) {
+    return inventoryShortages.filter(record =>
+        String(record.itemId) === String(itemId)
+    );
+}
+
+function getConsistentItemShortages(itemId) {
+    return getItemShortages(itemId).filter(record =>
+        !record.needsVerification
+    );
+}
+
+function getItemShortageQuantity(itemId) {
+    return getConsistentItemShortages(itemId)
+        .reduce(
+            (total, record) => total + record.shortage,
+            0
+        );
+}
+
+function renderItemShortageIndicator(itemId) {
+    if (!shortageDataLoaded) {
+        return "";
+    }
+
+    const records = getItemShortages(itemId);
+
+    if (records.length === 0) {
+        return "";
+    }
+
+    const consistentQuantity =
+        getItemShortageQuantity(itemId);
+
+    const verificationCount = records.filter(
+        record => record.needsVerification
+    ).length;
+
+    return `
+        <div class="inv-row-shortage-stack">
+
+            ${consistentQuantity > 0 ? `
+                <span class="inv-row-shortage">
+
+                    <svg width="12"
+                         height="12"
+                         viewBox="0 0 24 24"
+                         fill="none"
+                         stroke="currentColor"
+                         stroke-width="2"
+                         stroke-linecap="round"
+                         stroke-linejoin="round">
+
+                        <path d="M10.3 3.9 2.1 18a2 2 0 0 0 1.7 3h16.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/>
+                        <path d="M12 9v4"/>
+                        <path d="M12 17h.01"/>
+
+                    </svg>
+
+                    Shortage: ${consistentQuantity.toLocaleString("en-PH")}
+
+                </span>
+            ` : ""}
+
+            ${verificationCount > 0 ? `
+                <span class="inv-row-verification"
+                      title="${verificationCount} shortage record(s) requiring review">
+
+                    <svg width="12"
+                         height="12"
+                         viewBox="0 0 24 24"
+                         fill="none"
+                         stroke="currentColor"
+                         stroke-width="2"
+                         stroke-linecap="round"
+                         stroke-linejoin="round">
+
+                        <circle cx="12" cy="12" r="9"/>
+                        <path d="M12 8v4"/>
+                        <path d="M12 16h.01"/>
+
+                    </svg>
+
+                    Needs Verification
+
+                </span>
+            ` : ""}
+
+        </div>
+    `;
+}
+
+function getShortageStats() {
+    const consistentRecords = inventoryShortages.filter(
+        record => !record.needsVerification
+    );
+
+    const verificationRecords = inventoryShortages.filter(
+        record => record.needsVerification
+    );
+
+    return {
+        totalRecords: inventoryShortages.length,
+
+        affectedItems: new Set(
+            inventoryShortages.map(record => record.itemId)
+        ).size,
+
+        affectedRequisitions: new Set(
+            inventoryShortages.map(
+                record => record.requisitionId
+            )
+        ).size,
+
+        consistentRecords: consistentRecords.length,
+
+        consistentItems: new Set(
+            consistentRecords.map(record => record.itemId)
+        ).size,
+
+        verificationRecords: verificationRecords.length
+    };
 }
 
 /* ========================================
    LOAD ITEM MOVEMENT HISTORY
 ======================================== */
 
+let movementHistoryVersion = 0;
+
 async function loadItemMovementHistory(itemId) {
-    const movementList = document.getElementById("drawerMovementList");
+
+    const requestVersion = ++movementHistoryVersion;
+
+    const movementList = document.getElementById(
+        "drawerMovementList"
+    );
 
     if (!movementList) return;
 
     movementList.innerHTML = `
-        <p class="inv-history-sub">Loading inventory history...</p>
+        <p class="inv-history-sub">
+            Loading inventory history...
+        </p>
     `;
 
     const { data, error } = await supabase
@@ -849,65 +2827,189 @@ async function loadItemMovementHistory(itemId) {
             remarks
         `)
         .eq("item_id", itemId)
-        .order("movement_date", { ascending: false })
+        .order("movement_date", {
+            ascending: false
+        })
         .limit(5);
 
+    // Prevent previous item requests from
+    // overwriting the currently selected item.
+
+    if (requestVersion !== movementHistoryVersion) {
+        return;
+    }
+
     if (error) {
-        console.error("Error loading movement history:", error.message);
+        console.error(
+            "Error loading movement history:",
+            error.message
+        );
 
         movementList.innerHTML = `
-            <p class="inv-history-sub">Unable to load inventory history.</p>
+            <p class="inv-history-sub">
+                Unable to load inventory history.
+            </p>
         `;
 
         return;
     }
 
     if (!data || data.length === 0) {
+
         movementList.innerHTML = `
-            <p class="inv-history-sub">No inventory movements recorded yet.</p>
+            <p class="inv-history-sub">
+                No visible inventory movements.
+            </p>
         `;
+
         return;
     }
 
+    const movementStyles = {
+
+        "Stock In": {
+            className: "incoming",
+            icon: `
+                <path d="M7 7v10h10"/>
+                <path d="M17 7 7 17"/>
+            `
+        },
+
+        "Stock Out": {
+            className: "outgoing",
+            icon: `
+                <path d="M7 7h10v10"/>
+                <path d="M7 17 17 7"/>
+            `
+        },
+
+        "Reserved": {
+            className: "reserved",
+            icon: `
+                <rect x="5" y="10"
+                    width="14" height="11" rx="2"/>
+                <path d="M8 10V7a4 4 0 0 1 8 0v3"/>
+                <path d="M12 14v3"/>
+            `
+        },
+
+        "Reservation Released": {
+            className: "released",
+            icon: `
+                <rect x="5" y="10"
+                    width="14" height="11" rx="2"/>
+                <path d="M8 10V7a4 4 0 0 1 8 0"/>
+                <path d="M12 14v3"/>
+            `
+        },
+
+        "Returned": {
+            className: "returned",
+            icon: `
+                <path d="M9 10 4 15l5 5"/>
+                <path d="M4 15h11a5 5 0 0 0 0-10"/>
+            `
+        },
+
+        "Damaged": {
+            className: "damaged",
+            icon: `
+                <path d="M10.3 3.8 2.6 17a2 2 0 0 0
+                    1.7 3h15.4a2 2 0 0 0
+                    1.7-3L13.7 3.8a2 2 0 0 0-3.4 0Z"/>
+                <path d="M12 9v4"/>
+                <path d="M12 17h.01"/>
+            `
+        },
+
+        "Adjustment": {
+            className: "adjustment",
+            icon: `
+                <path d="M4 7h16M4 17h16"/>
+                <circle cx="8" cy="7" r="2"
+                    fill="currentColor"/>
+                <circle cx="16" cy="17" r="2"
+                    fill="currentColor"/>
+            `
+        }
+    };
+
     movementList.innerHTML = data.map(movement => {
-        const movementDate = new Date(movement.movement_date)
-            .toLocaleString("en-PH", {
-                dateStyle: "medium",
-                timeStyle: "short"
-            });
+
+        const movementDate = new Date(
+            movement.movement_date
+        ).toLocaleString("en-PH", {
+            dateStyle: "medium",
+            timeStyle: "short"
+        });
+
+        const style =
+            movementStyles[movement.movement_type] || {
+                className: "adjustment",
+                icon: `
+                    <circle cx="12" cy="12" r="9"/>
+                    <path d="M12 8v4l3 2"/>
+                `
+            };
 
         return `
             <div class="inv-movement-row">
-                <span class="inv-move-badge ${
-                    /in|receipt/i.test(movement.movement_type)
-                        ? "incoming"
-                        : "outgoing"
-                }">
-                    ${escapeHTML(movement.movement_type)}
+
+                <span class="inv-move-badge ${style.className}"
+                    title="${escapeHTML(movement.movement_type)}">
+
+                    <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true">
+
+                        ${style.icon}
+
+                    </svg>
+
                 </span>
 
                 <div class="inv-move-info">
+
                     <div class="inv-move-top">
+
                         <p class="inv-move-type">
                             ${escapeHTML(movement.movement_type)}
-                            · ${movement.quantity}
+                            · ${Number(movement.quantity)}
                         </p>
 
                         <p class="inv-move-date">
                             ${escapeHTML(movementDate)}
                         </p>
+
                     </div>
 
                     <p class="inv-move-reason">
-                        ${escapeHTML(movement.remarks || movement.reference_type || "Stock movement")}
+                        ${escapeHTML(
+                            movement.remarks ||
+                            movement.reference_type ||
+                            "Stock movement"
+                        )}
                     </p>
 
                     <p class="inv-move-by">
-                        Reference: ${escapeHTML(movement.reference_id || "N/A")}
+                        Reference:
+                        ${escapeHTML(
+                            String(movement.reference_id ?? "N/A")
+                        )}
                     </p>
+
                 </div>
+
             </div>
         `;
+
     }).join("");
 }
 
@@ -916,6 +3018,8 @@ async function loadItemMovementHistory(itemId) {
 ======================================== */
 
 function openEditItem(itemId) {
+    if (!requireInventoryAdmin()) return;
+
     const item = inventoryItems.find(
         item => Number(item.item_id) === Number(itemId)
     );
@@ -943,6 +3047,8 @@ function openEditItem(itemId) {
 ======================================== */
 
 function openAdjustStock(itemId) {
+    if (!requireInventoryAdmin()) return;
+
     const item = inventoryItems.find(
         item => Number(item.item_id) === Number(itemId)
     );
@@ -980,3 +3086,752 @@ function openAdjustStock(itemId) {
     document.getElementById("adjustStockModal").classList.remove("hidden");
 }
 
+/* ========================================
+   SHORTAGE ALERTS NAVIGATION
+======================================== */
+
+function initializeShortageAlerts() {
+    const shortageTab = document.getElementById(
+        "inventoryShortageTab"
+    );
+
+    const shortagePanel = document.getElementById(
+        "inventoryShortagePanel"
+    );
+
+    const normalPanel = document.getElementById(
+        "inventoryNormalPanel"
+    );
+
+    const categoryTabs =
+        document.querySelectorAll(".inv-tab");
+
+    const searchInput = document.getElementById(
+        "shortageSearchInput"
+    );
+
+    const statusFilter = document.getElementById(
+        "shortageStatusFilter"
+    );
+
+    const refreshButton = document.getElementById(
+        "refreshShortagesBtn"
+    );
+
+    const shortageList = document.getElementById(
+        "inventoryShortageList"
+    );
+
+    if (!shortageTab || !shortagePanel || !normalPanel) {
+        console.error("Shortage panel elements missing.");
+        return;
+    }
+
+    shortageTab.addEventListener("click", () => {
+        categoryTabs.forEach(tab => {
+            tab.classList.remove("active");
+        });
+
+        shortageTab.classList.add("active");
+
+        normalPanel.hidden = true;
+        shortagePanel.hidden = false;
+
+        renderShortageAlerts();
+    });
+
+    categoryTabs.forEach(tab => {
+        tab.addEventListener("click", () => {
+            shortageTab.classList.remove("active");
+
+            shortagePanel.hidden = true;
+            normalPanel.hidden = false;
+        });
+    });
+
+    searchInput?.addEventListener(
+        "input",
+        renderShortageAlerts
+    );
+
+    statusFilter?.addEventListener(
+        "change",
+        renderShortageAlerts
+    );
+
+    refreshButton?.addEventListener(
+        "click",
+        async () => {
+            refreshButton.disabled = true;
+            refreshButton.textContent = "Refreshing...";
+
+            try {
+                const loading = loadInventoryShortages();
+
+                renderShortageAlerts();
+
+                await loading;
+                renderShortageAlerts();
+
+            } catch (error) {
+                console.error(
+                    "Shortage refresh failed:",
+                    error
+                );
+
+                renderShortageAlerts();
+
+            } finally {
+                refreshButton.disabled = false;
+                refreshButton.textContent = "Refresh";
+            }
+        }
+    );
+
+    shortageList?.addEventListener("click", event => {
+        const button = event.target.closest(
+            "[data-shortage-item-id]"
+        );
+
+        if (!button) return;
+
+        const itemId = Number(
+            button.dataset.shortageItemId
+        );
+
+        if (Number.isSafeInteger(itemId)) {
+            openItemDetails(itemId);
+        }
+    });
+}
+
+/* ========================================
+   RENDER SHORTAGE ALERTS
+======================================== */
+
+function renderShortageAlerts() {
+    const list = document.getElementById(
+        "inventoryShortageList"
+    );
+
+    const count = document.getElementById(
+        "inventoryShortageCount"
+    );
+
+    if (!list || !count) return;
+
+    const setStat = (id, value) => {
+        const element = document.getElementById(id);
+
+        if (element) {
+            element.textContent = value;
+        }
+    };
+
+    if (!shortageDataLoaded) {
+        count.textContent = "—";
+
+        setStat("shortageAffectedItems", "—");
+        setStat("shortageConsistentRecords", "—");
+        setStat("shortageAllocatedRecords", "—");
+        setStat("shortageVerificationRecords", "—");
+
+        list.innerHTML = `
+            <div class="inv-shortage-empty">
+                Shortage data is not available yet.
+                Please wait or click Refresh.
+            </div>
+        `;
+
+        return;
+    }
+
+    const stats = getShortageStats();
+
+    const fullyAllocated = inventoryShortages.filter(
+        record =>
+            record.allocationStatus === "Fully Allocated"
+    ).length;
+
+    const allocationUnavailable =
+        inventoryShortages.some(record =>
+            record.allocatedQuantity == null
+        );
+
+    count.textContent = stats.totalRecords;
+
+    setStat(
+        "shortageAffectedItems",
+        stats.affectedItems
+    );
+
+    setStat(
+        "shortageConsistentRecords",
+        stats.consistentRecords
+    );
+
+    setStat(
+        "shortageAllocatedRecords",
+        allocationUnavailable ? "N/A" : fullyAllocated
+    );
+
+    setStat(
+        "shortageVerificationRecords",
+        stats.verificationRecords
+    );
+
+    const search = (
+        document.getElementById(
+            "shortageSearchInput"
+        )?.value || ""
+    ).trim().toLowerCase();
+
+    const selectedStatus =
+        document.getElementById(
+            "shortageStatusFilter"
+        )?.value || "";
+
+    const filteredRecords = inventoryShortages.filter(
+        record => {
+            const matchesSearch =
+                record.itemName.toLowerCase()
+                    .includes(search) ||
+
+                String(record.requisitionNumber || "")
+                    .toLowerCase()
+                    .includes(search) ||
+
+                String(record.itemId).includes(search);
+
+            let matchesStatus = true;
+
+            if (selectedStatus === "consistent") {
+                matchesStatus =
+                    !record.needsVerification;
+
+            } else if (
+                selectedStatus === "verification"
+            ) {
+                matchesStatus =
+                    record.needsVerification;
+
+            } else if (selectedStatus) {
+                matchesStatus =
+                    record.allocationStatus ===
+                    selectedStatus;
+            }
+
+            return matchesSearch && matchesStatus;
+        }
+    );
+
+    filteredRecords.sort(
+        (a, b) =>
+            Number(a.needsVerification) -
+            Number(b.needsVerification)
+    );
+
+    if (filteredRecords.length === 0) {
+        list.innerHTML = `
+            <div class="inv-shortage-empty">
+                No matching shortage records found.
+            </div>
+        `;
+
+        return;
+    }
+
+    const formatQuantity = value =>
+        Number(value || 0).toLocaleString("en-PH");
+
+    list.innerHTML = filteredRecords.map(record => {
+        const statusClass = record.needsVerification
+            ? "verification"
+            : "recorded";
+
+        const allocationClass =
+            record.allocationStatus === "Fully Allocated"
+                ? "allocated"
+                : "verification";
+
+        const allocatedText =
+            record.allocatedQuantity == null
+                ? "N/A"
+                : formatQuantity(
+                    record.allocatedQuantity
+                );
+
+        const unallocatedText =
+            record.unallocatedQuantity == null
+                ? "N/A"
+                : formatQuantity(
+                    record.unallocatedQuantity
+                );
+
+        return `
+            <article class="inv-shortage-card">
+
+                <div class="inv-shortage-card-header">
+
+                    <div>
+                        <p class="inv-shortage-item-name">
+                            ${escapeHTML(record.itemName)}
+                        </p>
+
+                        <p class="inv-shortage-reference">
+                            ${escapeHTML(
+                                record.requisitionNumber ||
+                                "Unknown Requisition"
+                            )}
+                        </p>
+                    </div>
+
+                    <span class="inv-shortage-badge
+                                 ${statusClass}">
+
+                        ${escapeHTML(record.status)}
+
+                    </span>
+
+                </div>
+
+                <div class="inv-shortage-card-grid">
+
+                    <div>
+                        <span>Approved</span>
+
+                        <strong>
+                            ${formatQuantity(record.approved)}
+                        </strong>
+                    </div>
+
+                    <div>
+                        <span>Reserved</span>
+
+                        <strong class="shortage-gold">
+                            ${formatQuantity(
+                                record.actualReserved
+                            )}
+                        </strong>
+                    </div>
+
+                    <div>
+                        <span>Recorded Shortage</span>
+
+                        <strong class="shortage-danger">
+                            ${formatQuantity(record.shortage)}
+                        </strong>
+                    </div>
+
+                </div>
+
+                <div class="inv-shortage-allocation">
+
+                    <span>
+                        Allocated: ${allocatedText}
+                    </span>
+
+                    <span>
+                        Unallocated: ${unallocatedText}
+                    </span>
+
+                </div>
+
+                <div class="inv-shortage-card-footer">
+
+                    <span class="inv-shortage-badge
+                                 ${allocationClass}">
+
+                        ${escapeHTML(
+                            record.allocationStatus ||
+                            "Unavailable"
+                        )}
+
+                    </span>
+
+                    <button
+                        type="button"
+                        class="inv-shortage-view-btn"
+                        data-shortage-item-id="${escapeHTML(
+                            String(record.itemId)
+                        )}">
+
+                        View Item →
+
+                    </button>
+
+                </div>
+
+            </article>
+        `;
+    }).join("");
+}
+
+
+/* ========================================
+   ITEM DRAWER SHORTAGE DETAILS
+======================================== */
+
+function renderDrawerShortages(item) {
+
+    const reservationList = document.getElementById(
+        "drawerReservationList"
+    );
+
+    if (!reservationList) return;
+
+    const reservationSection = reservationList.closest(
+        ".inv-reservation-section"
+    );
+
+    if (!reservationSection) return;
+
+    let section = document.getElementById(
+        "drawerShortageSection"
+    );
+
+    if (!section) {
+
+        section = document.createElement("section");
+
+        section.id = "drawerShortageSection";
+        section.className = "inv-drawer-shortage-section";
+
+        reservationSection.insertAdjacentElement(
+            "afterend",
+            section
+        );
+    }
+
+    section.dataset.itemId = String(item.item_id);
+
+    const heading = `
+        <div class="inv-drawer-shortage-heading">
+            <h3>Requisition Shortages</h3>
+            <p>Recorded shortages for this inventory item.</p>
+        </div>
+    `;
+
+    if (!shortageDataLoaded) {
+
+        section.innerHTML = heading + `
+            <div class="inv-drawer-shortage-empty">
+                Shortage information is currently unavailable.
+            </div>
+        `;
+
+        return;
+    }
+
+    const records = getItemShortages(item.item_id);
+
+    if (!records.length) {
+
+        section.innerHTML = heading + `
+            <div class="inv-drawer-shortage-empty">
+                No visible recorded shortages for this item.
+            </div>
+        `;
+
+        return;
+    }
+
+    const consistentQuantity =
+        getItemShortageQuantity(item.item_id);
+
+    const verificationCount = records.filter(
+        record => record.needsVerification
+    ).length;
+
+    const formatQuantity = value => {
+
+        if (value === null || value === undefined) {
+            return "N/A";
+        }
+
+        return Number(value).toLocaleString("en-PH");
+    };
+
+    section.innerHTML = heading + `
+
+        <div class="inv-drawer-shortage-summary">
+
+            <div>
+                <span>Visible Records</span>
+                <strong>${records.length}</strong>
+            </div>
+
+            <div>
+                <span>Consistent Shortage</span>
+                <strong class="drawer-shortage-red">
+                    ${formatQuantity(consistentQuantity)}
+                </strong>
+            </div>
+
+            <div>
+                <span>Needs Verification</span>
+                <strong class="drawer-shortage-gold">
+                    ${verificationCount}
+                </strong>
+            </div>
+
+        </div>
+
+        <div class="inv-drawer-shortage-list">
+
+            ${records.map(record => `
+
+                <article class="inv-drawer-shortage-card">
+
+                    <div class="inv-drawer-shortage-top">
+
+                        <strong>
+                            ${escapeHTML(
+                                record.requisitionNumber ||
+                                "Restricted Requisition"
+                            )}
+                        </strong>
+
+                        <span class="inv-drawer-shortage-badge
+                            ${record.needsVerification
+                                ? "verification"
+                                : "recorded"}">
+
+                            ${record.needsVerification
+                                ? "Needs Verification"
+                                : "Recorded Shortage"}
+
+                        </span>
+
+                    </div>
+
+                    <div class="inv-drawer-shortage-quantities">
+
+                        <div>
+                            <span>Approved</span>
+                            <strong>
+                                ${formatQuantity(record.approved)}
+                            </strong>
+                        </div>
+
+                        <div>
+                            <span>Reserved</span>
+                            <strong class="drawer-shortage-gold">
+                                ${formatQuantity(record.actualReserved)}
+                            </strong>
+                        </div>
+
+                        <div>
+                            <span>Shortage</span>
+                            <strong class="drawer-shortage-red">
+                                ${formatQuantity(record.shortage)}
+                            </strong>
+                        </div>
+
+                    </div>
+
+                    <div class="inv-drawer-shortage-allocation">
+
+                        <span>
+                            Allocated:
+                            ${formatQuantity(record.allocatedQuantity)}
+                        </span>
+
+                        <span>
+                            Unallocated:
+                            ${formatQuantity(record.unallocatedQuantity)}
+                        </span>
+
+                    </div>
+
+                    <div class="inv-drawer-shortage-footer">
+
+                        <span>
+                            ${escapeHTML(
+                                record.allocationStatus ||
+                                "Unavailable"
+                            )}
+                        </span>
+
+                    </div>
+
+                </article>
+
+            `).join("")}
+
+        </div>
+
+        <p class="inv-drawer-shortage-note">
+            Quantities reflect recorded requisition shortages.
+            Purchase allocations do not confirm stock receipt.
+            Some records may be restricted by your permissions.
+        </p>
+
+    `;
+}
+
+
+/* ========================================
+   PHASE 5.1 - AUTOMATIC INVENTORY REFRESH
+======================================== */
+
+let inventoryAutoRefreshRunning = false;
+let inventoryAutoRefreshTimer = null;
+let inventoryLastAutoRefresh = 0;
+
+function isInventoryInteractionActive() {
+
+    if (document.visibilityState !== "visible") {
+        return true;
+    }
+
+    const activeElement = document.activeElement;
+
+    if (
+        activeElement &&
+        activeElement.matches(
+            "input, textarea, select, [contenteditable='true']"
+        )
+    ) {
+        return true;
+    }
+
+    // Avoid interrupting open drawers and modals.
+    const overlays = document.querySelectorAll(
+        '[id*="Modal"], [id*="Drawer"], ' +
+        '[role="dialog"], .modal-overlay, .drawer-overlay'
+    );
+
+    for (const overlay of overlays) {
+
+        if (
+            overlay.hidden ||
+            overlay.classList.contains("hidden") ||
+            overlay.getAttribute("aria-hidden") === "true"
+        ) {
+            continue;
+        }
+
+        const style = window.getComputedStyle(overlay);
+        const rect = overlay.getBoundingClientRect();
+
+        if (
+            style.display !== "none" &&
+            style.visibility !== "hidden" &&
+            Number(style.opacity) !== 0 &&
+            rect.width > 0 &&
+            rect.height > 0 &&
+            rect.right > 0 &&
+            rect.left < window.innerWidth &&
+            rect.bottom > 0 &&
+            rect.top < window.innerHeight
+        ) {
+            return true;
+        }
+    }
+
+    const refreshButton = document.getElementById(
+        "refreshShortagesBtn"
+    );
+
+    return Boolean(refreshButton?.disabled);
+}
+
+async function refreshInventoryAutomatically() {
+
+    if (
+        inventoryAutoRefreshRunning ||
+        isInventoryInteractionActive()
+    ) {
+        return;
+    }
+
+    if (Date.now() - inventoryLastAutoRefresh < 5000) {
+        return;
+    }
+
+    inventoryAutoRefreshRunning = true;
+    inventoryLastAutoRefresh = Date.now();
+
+    try {
+
+        await loadInventory();
+
+        await loadInventoryStats();
+
+        await loadInventoryShortages();
+
+        renderShortageAlerts();
+
+        if (!shortageDataLoaded) {
+            console.warn(
+                "Inventory refresh incomplete: shortage data unavailable."
+            );
+        }
+
+        document.dispatchEvent(
+            new CustomEvent("pitake:inventory-refreshed")
+        );
+
+
+
+    } catch (error) {
+
+        console.warn(
+            "Inventory automatic refresh failed:",
+            error
+        );
+
+    } finally {
+
+        inventoryAutoRefreshRunning = false;
+    }
+}
+
+function initializeInventoryAutoRefresh() {
+
+    if (inventoryAutoRefreshTimer !== null) {
+        return;
+    }
+
+    inventoryLastAutoRefresh = Date.now();
+
+    inventoryAutoRefreshTimer = window.setInterval(
+        refreshInventoryAutomatically,
+        30000
+    );
+
+    document.addEventListener(
+        "visibilitychange",
+        () => {
+
+            if (document.visibilityState === "visible") {
+                refreshInventoryAutomatically();
+            }
+        }
+    );
+
+    window.addEventListener(
+        "focus",
+        refreshInventoryAutomatically
+    );
+
+    console.info(
+        "Inventory auto-refresh enabled."
+    );
+}
+
+if (document.readyState === "loading") {
+
+    document.addEventListener(
+        "DOMContentLoaded",
+        initializeInventoryAutoRefresh,
+        { once: true }
+    );
+
+} else {
+
+    initializeInventoryAutoRefresh();
+}
+
+/* PHASE 5.3 - CLEANUP */

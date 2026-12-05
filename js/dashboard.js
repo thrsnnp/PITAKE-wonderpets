@@ -1,161 +1,337 @@
 
 import { supabase } from "./supabaseClient.js";
 
+import {
+    protectPage,
+    applyPermissions,
+    canAccessModule,
+    hasPermission
+} from "./permissions.js";
+
+let currentProfile = null;
+
+function isDashboardAdmin() {
+    return currentProfile?.role === "Admin";
+}
+
+function canViewEventDeliveries() {
+    return isDashboardAdmin() ||
+        ["Operational", "Marketing"].includes(
+            currentProfile?.department
+        );
+}
+
+function canViewPurchaseOrders() {
+    return isDashboardAdmin() ||
+        currentProfile?.department === "Financial";
+}
+
+function canViewGoodsReceipts() {
+    return isDashboardAdmin() ||
+        ["Financial", "Operational"].includes(
+            currentProfile?.department
+        );
+}
+
+function canViewSuppliers() {
+    return isDashboardAdmin() ||
+        ["Financial", "Operational"].includes(
+            currentProfile?.department
+        );
+}
+
+function canViewStockMovements() {
+    return isDashboardAdmin() ||
+        currentProfile?.department === "Operational";
+}
+
+function canViewUserDirectory() {
+    return isDashboardAdmin();
+}
+
+function canViewEvents() {
+    return isDashboardAdmin() ||
+        ["Operational", "Marketing"].includes(
+            currentProfile?.department
+        );
+}
 
 async function protectDashboard() {
-    const { data: { user }, error } = await supabase.auth.getUser();
+    const profile = await protectPage("dashboard");
 
-    if (error || !user) {
-        window.location.href = "../index.html";
-        return false;
-    }
+    if (!profile) return false;
 
-    const { data: profile, error: profileError } = await supabase
-        .from("users")
-        .select("first_name, last_name, role, department, is_active")
-        .eq("id", user.id)
-        .single();
+    currentProfile = profile;
 
-    if (profileError || !profile) {
-        await supabase.auth.signOut();
-        window.location.href = "../index.html";
-        return false;
-    }
+    const fullName =
+        `${profile.first_name} ${profile.last_name}`;
 
-    // Reject inactive accounts
-    if (!profile.is_active) {
-        await supabase.auth.signOut();
-        window.location.href = "../index.html";
-        return false;
-    }
+    document.getElementById("welcomeName").textContent =
+        profile.first_name;
 
-    // Only Admin accounts can access the dashboard
-    if (profile.role !== "Admin") {
-        await supabase.auth.signOut();
-        window.location.href = "../index.html";
-        return false;
-    }
+    document.getElementById("userName").textContent =
+        fullName;
 
-    const fullName = `${profile.first_name} ${profile.last_name}`;
-
-    document.getElementById("welcomeName").textContent = profile.first_name;
-    document.getElementById("userName").textContent = fullName;
-    document.getElementById("userRole").textContent = profile.role;
+    document.getElementById("userRole").textContent =
+        profile.department
+            ? `${profile.role} · ${profile.department}`
+            : profile.role;
 
     const initials =
-        `${profile.first_name.charAt(0)}${profile.last_name.charAt(0)}`.toUpperCase();
+        `${profile.first_name.charAt(0)}${profile.last_name.charAt(0)}`
+            .toUpperCase();
 
-    document.getElementById("userAvatar").textContent = initials;
+    document.getElementById("userAvatar").textContent =
+        initials;
 
-    console.log("Dashboard access verified:", profile);
+    const subtitle = document.querySelector(".page-subtitle");
+
+    if (subtitle) {
+        subtitle.textContent = isDashboardAdmin()
+            ? "Here's what's happening with your studio operations today."
+            : `Here's your ${profile.department} department overview today.`;
+    }
+
+    applyPermissions(profile);
 
     return true;
 }
 
 async function loadDashboardStats() {
-    // Start of today
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const todayStart = today.toISOString();
+    if (!currentProfile) return;
 
-    // 1. Total active inventory items
-    const { count: totalInventory, error: inventoryError } = await supabase
-        .from("items")
-        .select("*", { count: "exact", head: true })
-        .eq("is_active", true);
+    function setValue(id, value) {
+        const element = document.getElementById(id);
 
-    // 2. Pending requisitions
-    const { count: pendingRequisitions, error: requisitionError } = await supabase
-        .from("requisitions")
-        .select("*", { count: "exact", head: true })
-        .eq("status", "Pending");
+        if (element) {
+            element.textContent = value;
+        }
+    }
 
-    // 3. Inventory stock information
-    const { data: items, error: lowStockError } = await supabase
-        .from("items")
-        .select("current_stock, minimum_stock")
-        .eq("is_active", true);
+    // ========================================
+    // 1. INVENTORY STATISTICS
+    // ========================================
 
-    // 4. Pending deliveries
-    const { count: pendingDeliveries, error: deliveryError } = await supabase
-        .from("event_deliveries")
-        .select("*", { count: "exact", head: true })
-        .eq("delivery_status", "Pending");
+    async function loadInventoryStats() {
+        const { count, error } = await supabase
+            .from("items")
+            .select("*", { count: "exact", head: true })
+            .eq("is_active", true);
 
-    // 5. Inventory categories
-    const { count: categoryCount, error: categoryError } = await supabase
-        .from("item_categories")
-        .select("*", { count: "exact", head: true });
+        if (error) {
+            console.error("Inventory count error:", error);
+            setValue("totalInventory", "—");
+            return;
+        }
 
-    // 6. Requisitions submitted today
-    const { count: submittedToday, error: submittedError } = await supabase
-        .from("requisitions")
-        .select("*", { count: "exact", head: true })
-        .gte("request_date", todayStart);
+        setValue("totalInventory", count ?? 0);
+    }
 
-    // 7. Prepared deliveries awaiting release
-    const { count: preparedDeliveries, error: preparedError } = await supabase
-        .from("event_deliveries")
-        .select("*", { count: "exact", head: true })
-        .eq("delivery_status", "Prepared");
+    // ========================================
+    // 2. INVENTORY CATEGORIES
+    // ========================================
 
-    // Check for errors
-    if (
-        inventoryError || requisitionError || lowStockError ||
-        deliveryError || categoryError || submittedError || preparedError
-    ) {
-        console.error("Dashboard statistics error:", {
-            inventoryError,
-            requisitionError,
-            lowStockError,
-            deliveryError,
-            categoryError,
-            submittedError,
-            preparedError
-        });
+    async function loadCategoryStats() {
+        const { count, error } = await supabase
+            .from("item_categories")
+            .select("*", { count: "exact", head: true });
+
+        if (error) {
+            console.error("Category count error:", error);
+            setValue("inventoryCategoryCount", "—");
+            return;
+        }
+
+        setValue("inventoryCategoryCount", count ?? 0);
+    }
+
+    // ========================================
+    // 3. LOW STOCK STATISTICS
+    // ========================================
+
+    async function loadLowStockStats() {
+        const { data: items, error } = await supabase
+            .from("items")
+            .select("current_stock, minimum_stock")
+            .eq("is_active", true);
+
+        if (error) {
+            console.error("Low stock error:", error);
+
+            setValue("lowStockItems", "—");
+            setValue("lowStockMeta", "—");
+
+            return;
+        }
+
+        const lowStockCount = items.filter(
+            item => item.current_stock <= item.minimum_stock
+        ).length;
+
+        const outOfStockCount = items.filter(
+            item => item.current_stock <= 0
+        ).length;
+
+        setValue("lowStockItems", lowStockCount);
+        setValue("lowStockMeta", outOfStockCount);
+    }
+
+    // ========================================
+    // 4. REQUISITION STATISTICS
+    // ========================================
+
+    async function loadRequisitionStats() {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+
+        const todayStart = today.toISOString();
+
+        let pendingQuery = supabase
+            .from("requisitions")
+            .select("*", { count: "exact", head: true })
+            .eq("status", "Pending");
+
+        let todayQuery = supabase
+            .from("requisitions")
+            .select("*", { count: "exact", head: true })
+            .gte("request_date", todayStart);
+
+        // Department Staff: own requisitions
+        if (currentProfile.role === "Department Staff") {
+            pendingQuery = pendingQuery.eq(
+                "requested_by",
+                currentProfile.id
+            );
+
+            todayQuery = todayQuery.eq(
+                "requested_by",
+                currentProfile.id
+            );
+        }
+
+        // Admin and Head Manager:
+        // Records permitted by existing RLS policies.
+
+        const [pendingResult, todayResult] =
+            await Promise.all([
+                pendingQuery,
+                todayQuery
+            ]);
+
+        if (pendingResult.error) {
+            console.error(
+                "Pending requisitions error:",
+                pendingResult.error
+            );
+
+            setValue("pendingRequisitions", "—");
+        } else {
+            setValue(
+                "pendingRequisitions",
+                pendingResult.count ?? 0
+            );
+        }
+
+        if (todayResult.error) {
+            console.error(
+                "Today's requisitions error:",
+                todayResult.error
+            );
+
+            setValue("requisitionMeta", "—");
+        } else {
+            setValue(
+                "requisitionMeta",
+                todayResult.count ?? 0
+            );
+        }
+    }
+
+    // ========================================
+    // 5. DELIVERY STATISTICS
+    // ========================================
+
+async function loadDeliveryStats() {
+    if (!canViewEventDeliveries()) {
+        setValue("pendingDeliveries", "—");
+        setValue("deliveryMeta", "No access");
+        setValue("deliveryMetaLabel", "");
         return;
     }
 
-    // Calculate low stock and out-of-stock items
-    const lowStockCount = items.filter(
-        item => item.current_stock <= item.minimum_stock
-    ).length;
+    setValue("deliveryMetaLabel", "awaiting release");
 
-    const outOfStockCount = items.filter(
-        item => item.current_stock <= 0
-    ).length;
+        const [pendingResult, preparedResult] =
+            await Promise.all([
+                supabase
+                    .from("event_deliveries")
+                    .select("*", {
+                        count: "exact",
+                        head: true
+                    })
+                    .eq("delivery_status", "Pending"),
 
-    // Calculate inventory readiness
-    const readyItems = items.filter(
-        item => item.current_stock > item.minimum_stock
-    ).length;
+                supabase
+                    .from("event_deliveries")
+                    .select("*", {
+                        count: "exact",
+                        head: true
+                    })
+                    .eq("delivery_status", "Prepared")
+            ]);
 
-    const stockHealthPercentage = items.length > 0
-        ? Math.round((readyItems / items.length) * 100)
-        : 0;
+        if (pendingResult.error) {
+            console.error(
+                "Pending deliveries error:",
+                pendingResult.error
+            );
 
-    // Update main statistics
-    document.getElementById("totalInventory").textContent = totalInventory ?? 0;
-    document.getElementById("pendingRequisitions").textContent = pendingRequisitions ?? 0;
-    document.getElementById("lowStockItems").textContent = lowStockCount;
-    document.getElementById("pendingDeliveries").textContent = pendingDeliveries ?? 0;
+            setValue("pendingDeliveries", "—");
+        } else {
+            setValue(
+                "pendingDeliveries",
+                pendingResult.count ?? 0
+            );
+        }
 
-    // Update stat metadata
-    document.getElementById("inventoryCategoryCount").textContent = categoryCount ?? 0;
-    document.getElementById("requisitionMeta").textContent = submittedToday ?? 0;
-    document.getElementById("lowStockMeta").textContent = outOfStockCount;
-    document.getElementById("deliveryMeta").textContent = preparedDeliveries ?? 0;
+        if (preparedResult.error) {
+            console.error(
+                "Prepared deliveries error:",
+                preparedResult.error
+            );
 
-    // Update stock health widget
-    document.getElementById("stockHealthText").textContent =
-        `Inventory is ${stockHealthPercentage}% ready`;
+            setValue("deliveryMeta", "—");
+        } else {
+            setValue(
+                "deliveryMeta",
+                preparedResult.count ?? 0
+            );
+        }
+    }
 
-    document.getElementById("stockHealthBar").style.width =
-        `${stockHealthPercentage}%`;
+    // ========================================
+    // LOAD ALL STATISTICS INDEPENDENTLY
+    // ========================================
 
-    console.log("Dashboard statistics loaded!");
+    const results = await Promise.allSettled([
+        loadInventoryStats(),
+        loadCategoryStats(),
+        loadLowStockStats(),
+        loadRequisitionStats(),
+        loadDeliveryStats()
+    ]);
+
+    results.forEach(result => {
+        if (result.status === "rejected") {
+            console.error(
+                "Dashboard statistics error:",
+                result.reason
+            );
+        }
+    });
+
+    console.log("Dashboard statistics loading completed.");
 }
-
 
 async function loadInventoryOverview() {
     // Get all active inventory items
@@ -237,6 +413,14 @@ async function loadInventoryOverview() {
 
 
 async function loadRecentActivity() {
+    if (!currentProfile) return;
+
+    if (!canViewStockMovements()) {
+        document.getElementById("recentActivityList").textContent =
+            "Inventory activity is restricted to authorized departments.";
+        return;
+    }
+
     const { data: movements, error } = await supabase
         .from("stock_movements")
         .select(`
@@ -318,7 +502,7 @@ async function loadRecentActivity() {
 async function loadRecentRequisitions() {
     const tableBody = document.getElementById("recentRequisitionsBody");
 
-    const { data: requisitions, error } = await supabase
+    let query = supabase
         .from("requisitions")
         .select(`
             requisition_id,
@@ -339,6 +523,15 @@ async function loadRecentRequisitions() {
         `)
         .order("request_date", { ascending: false })
         .limit(5);
+
+        if (currentProfile.role === "Department Staff") {
+            query = query.eq(
+                "requested_by",
+                currentProfile.id
+            );
+        }
+
+const { data: requisitions, error } = await query;
 
     if (error) {
         console.error("Recent requisitions error:", error);
@@ -374,9 +567,11 @@ async function loadRecentRequisitions() {
     };
 
     tableBody.innerHTML = requisitions.map(req => {
-        const requester = req.users
-            ? `${req.users.first_name} ${req.users.last_name}`
-            : "Unknown User";
+    const requester = req.users
+        ? `${req.users.first_name} ${req.users.last_name}`
+        : req.requested_by === currentProfile.id
+            ? `${currentProfile.first_name} ${currentProfile.last_name}`
+            : "Restricted Profile";
 
         const initials = requester
             .split(" ")
@@ -434,247 +629,884 @@ async function loadRecentRequisitions() {
 
 
 async function loadNotifications() {
-    // 1. Get low-stock items
-    const { data: lowStockItems, error: stockError } = await supabase
+    if (!currentProfile) return;
+
+    const badge = document.getElementById("notifBadge");
+    const notificationList = document.getElementById("notificationList");
+
+    if (!badge || !notificationList) return;
+
+    notificationList.replaceChildren();
+    notificationList.classList.add("notification-center");
+
+    let notificationCount = 0;
+    let hasError = false;
+
+    const icons = {
+        inventory: `
+            <svg width="22" height="22" viewBox="0 0 24 24"
+                fill="none" stroke="currentColor"
+                stroke-width="1.7" stroke-linecap="round"
+                stroke-linejoin="round">
+                <path d="M12 3 3 8v8l9 5 9-5V8z"/>
+                <path d="m3 8 9 5 9-5M12 13v8"/>
+                <path d="m7.5 5.5 9 5"/>
+            </svg>
+        `,
+        requisition: `
+            <svg width="22" height="22" viewBox="0 0 24 24"
+                fill="none" stroke="currentColor"
+                stroke-width="1.7" stroke-linecap="round"
+                stroke-linejoin="round">
+                <rect x="5" y="4" width="14" height="17" rx="2"/>
+                <rect x="9" y="2" width="6" height="4" rx="1"/>
+                <path d="M9 11h6M9 15h6"/>
+            </svg>
+        `,
+        delivery: `
+            <svg width="22" height="22" viewBox="0 0 24 24"
+                fill="none" stroke="currentColor"
+                stroke-width="1.7" stroke-linecap="round"
+                stroke-linejoin="round">
+                <rect x="2" y="4" width="13" height="13" rx="1"/>
+                <path d="M15 9h4l3 4v4h-7"/>
+                <circle cx="6" cy="18" r="2"/>
+                <circle cx="18" cy="18" r="2"/>
+            </svg>
+        `,
+        arrow: `
+            <svg width="16" height="16" viewBox="0 0 24 24"
+                fill="none" stroke="currentColor"
+                stroke-width="2" stroke-linecap="round"
+                stroke-linejoin="round">
+                <path d="m9 18 6-6-6-6"/>
+            </svg>
+        `,
+        empty: `
+            <svg width="30" height="30" viewBox="0 0 24 24"
+                fill="none" stroke="currentColor"
+                stroke-width="1.5" stroke-linecap="round"
+                stroke-linejoin="round">
+                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/>
+                <path d="M10 21h4"/>
+            </svg>
+        `
+    };
+
+    // Notification summary
+
+    const summary = document.createElement("div");
+    summary.className = "notification-summary";
+
+    const subtitle = document.createElement("span");
+    subtitle.className = "notification-subtitle";
+    subtitle.textContent = "Here's what needs your attention.";
+
+    const totalBadge = document.createElement("span");
+    totalBadge.className = "notification-total";
+    totalBadge.textContent = "0 alerts";
+
+    summary.append(subtitle, totalBadge);
+    notificationList.appendChild(summary);
+
+    // Notification card container
+
+    const cards = document.createElement("div");
+    cards.className = "notification-cards";
+
+    notificationList.appendChild(cards);
+
+    // Create clickable notification
+
+    function addNotification({
+        type,
+        title,
+        message,
+        count,
+        href,
+        action
+    }) {
+        const card = document.createElement("a");
+
+        card.className = `notification-card notification-${type}`;
+        card.href = href;
+
+        const icon = document.createElement("span");
+        icon.className = "notification-icon";
+        icon.innerHTML = icons[type];
+
+        const content = document.createElement("div");
+        content.className = "notification-content";
+
+        const titleRow = document.createElement("div");
+        titleRow.className = "notification-title-row";
+
+        const titleElement = document.createElement("span");
+        titleElement.className = "notification-title";
+        titleElement.textContent = title;
+
+        const countElement = document.createElement("span");
+        countElement.className = "notification-count";
+        countElement.textContent = count;
+
+        titleRow.append(titleElement, countElement);
+
+        const description = document.createElement("p");
+        description.className = "notification-description";
+        description.textContent = message;
+
+        const actionElement = document.createElement("span");
+        actionElement.className = "notification-action";
+        actionElement.textContent = action;
+
+        content.append(
+            titleRow,
+            description,
+            actionElement
+        );
+
+        const arrow = document.createElement("span");
+        arrow.className = "notification-arrow";
+        arrow.innerHTML = icons.arrow;
+
+        card.append(icon, content, arrow);
+        cards.appendChild(card);
+
+        notificationCount += count;
+    }
+
+    // ========================================
+    // 1. INVENTORY NOTIFICATIONS
+    // ========================================
+
+    const { data: items, error: stockError } = await supabase
         .from("items")
         .select("item_name, current_stock, minimum_stock")
         .eq("is_active", true)
         .order("current_stock", { ascending: true });
 
-    // 2. Count pending requisitions
-    const { count: pendingRequests, error: requisitionError } = await supabase
+    if (stockError) {
+        console.error("Stock notification error:", stockError);
+        hasError = true;
+    } else {
+        const criticalItems = (items || []).filter(
+            item => item.current_stock <= item.minimum_stock
+        );
+
+        if (criticalItems.length > 0) {
+            addNotification({
+                type: "inventory",
+                title: "Low Stock Alert",
+                message: `${criticalItems.length} inventory item(s) are at or below minimum stock.`,
+                count: criticalItems.length,
+                href: "inventory.html",
+                action: "View inventory"
+            });
+        }
+    }
+
+    // ========================================
+    // 2. REQUISITION NOTIFICATIONS
+    // ========================================
+
+    let requisitionQuery = supabase
         .from("requisitions")
         .select("*", { count: "exact", head: true })
         .eq("status", "Pending");
 
-    // 3. Count pending deliveries
-    const { count: pendingDeliveries, error: deliveryError } = await supabase
-        .from("event_deliveries")
-        .select("*", { count: "exact", head: true })
-        .eq("delivery_status", "Pending");
+    if (currentProfile.role === "Department Staff") {
+        requisitionQuery = requisitionQuery.eq(
+            "requested_by",
+            currentProfile.id
+        );
+    }
 
-    if (stockError || requisitionError || deliveryError) {
-        console.error("Notification loading error:", {
-            stockError,
-            requisitionError,
-            deliveryError
+    const {
+        count: pendingRequests,
+        error: requisitionError
+    } = await requisitionQuery;
+
+    if (requisitionError) {
+        console.error(
+            "Requisition notification error:",
+            requisitionError
+        );
+
+        hasError = true;
+
+    } else if (pendingRequests > 0) {
+        const message =
+            currentProfile.role === "Department Staff"
+                ? `${pendingRequests} of your requisition(s) are awaiting review.`
+                : `${pendingRequests} requisition(s) are awaiting review.`;
+
+        addNotification({
+            type: "requisition",
+            title: "Pending Requisitions",
+            message: message,
+            count: pendingRequests,
+            href: "requisitions.html",
+            action: "View requisitions"
         });
-        return;
     }
 
-    // Filter items at or below minimum stock
-    const criticalItems = lowStockItems.filter(
-        item => item.current_stock <= item.minimum_stock
-    );
+    // ========================================
+    // 3. DELIVERY NOTIFICATIONS
+    // ========================================
 
-    // Calculate total notifications
-    const notificationCount =
-        criticalItems.length +
-        (pendingRequests ?? 0) +
-        (pendingDeliveries ?? 0);
+    if (canViewEventDeliveries()) {
+        const {
+            count: pendingDeliveries,
+            error: deliveryError
+        } = await supabase
+            .from("event_deliveries")
+            .select("*", { count: "exact", head: true })
+            .eq("delivery_status", "Pending");
 
-    // Update notification badge
-    const badge = document.getElementById("notifBadge");
-    badge.textContent = notificationCount;
-    badge.style.display = notificationCount > 0 ? "flex" : "none";
+        if (deliveryError) {
+            console.error(
+                "Delivery notification error:",
+                deliveryError
+            );
 
-    // Display notifications
-    const notificationList = document.getElementById("notificationList");
-    notificationList.replaceChildren();
+            hasError = true;
 
-    function addNotification(message) {
-        const paragraph = document.createElement("p");
-        paragraph.className = "notif-text";
-        paragraph.textContent = message;
-        notificationList.appendChild(paragraph);
+        } else if (pendingDeliveries > 0) {
+            addNotification({
+                type: "delivery",
+                title: "Pending Deliveries",
+                message: `${pendingDeliveries} delivery(ies) are pending preparation.`,
+                count: pendingDeliveries,
+                href: "delivery.html",
+                action: "View deliveries"
+            });
+        }
     }
 
-    if (notificationCount === 0) {
-        addNotification("You're all caught up! No new notifications.");
-        return;
-    }
+    // ========================================
+    // 4. UPDATE NOTIFICATION BADGE
+    // ========================================
 
-    if (criticalItems.length > 0) {
-        addNotification(
-            `${criticalItems.length} inventory item(s) are at or below minimum stock.`
+    badge.textContent = notificationCount > 99
+        ? "99+"
+        : notificationCount;
+
+    badge.style.display =
+        notificationCount > 0 ? "flex" : "none";
+
+    totalBadge.textContent =
+        `${notificationCount} ${notificationCount === 1 ? "alert" : "alerts"}`;
+
+    // ========================================
+    // 5. EMPTY STATE
+    // ========================================
+
+    if (notificationCount === 0 && !hasError) {
+        const emptyState = document.createElement("div");
+        emptyState.className = "notification-empty";
+
+        const emptyIcon = document.createElement("div");
+        emptyIcon.className = "notification-empty-icon";
+        emptyIcon.innerHTML = icons.empty;
+
+        const emptyTitle = document.createElement("h4");
+        emptyTitle.textContent = "You're all caught up!";
+
+        const emptyMessage = document.createElement("p");
+        emptyMessage.textContent =
+            "There are no new alerts at the moment.";
+
+        emptyState.append(
+            emptyIcon,
+            emptyTitle,
+            emptyMessage
         );
+
+        cards.appendChild(emptyState);
     }
 
-    if (pendingRequests > 0) {
-        addNotification(
-            `${pendingRequests} requisition(s) are awaiting review.`
-        );
+    // ========================================
+    // 6. ERROR STATE
+    // ========================================
+
+    if (hasError) {
+        const errorMessage = document.createElement("p");
+        errorMessage.className = "notification-error";
+        errorMessage.textContent =
+            "Some notifications could not be loaded.";
+
+        cards.appendChild(errorMessage);
     }
 
-    if (pendingDeliveries > 0) {
-        addNotification(
-            `${pendingDeliveries} delivery(ies) are pending preparation.`
-        );
-    }
+    // ========================================
+    // 7. NOTIFICATION FOOTER
+    // ========================================
 
-    console.log("Notifications loaded!");
+    const footer = document.createElement("div");
+    footer.className = "notification-footer";
+
+    footer.textContent =
+        "Showing alerts relevant to your account";
+
+    notificationList.appendChild(footer);
+
+    console.log("Interactive notifications loaded!");
 }
 
 
+// ========================================
+// PERMISSION-AWARE GLOBAL SEARCH
+// ========================================
+
+let searchVersion = 0;
+
+const searchIcons = {
+    Inventory: `
+        <path d="M12 3 3 8v8l9 5 9-5V8z"/>
+        <path d="m3 8 9 5 9-5M12 13v8"/>
+    `,
+    Requisition: `
+        <rect x="5" y="4" width="14" height="17" rx="2"/>
+        <path d="M9 3h6v4H9zM9 12h6M9 16h6"/>
+    `,
+    Purchasing: `
+        <circle cx="9" cy="21" r="1"/>
+        <circle cx="19" cy="21" r="1"/>
+        <path d="M2 3h3l3 13h12l2-10H6"/>
+    `,
+    Supplier: `
+        <path d="M3 9 5 3h14l2 6"/>
+        <path d="M3 9v12h18V9M9 21v-7h6v7"/>
+        <path d="M3 9h18"/>
+    `,
+    Delivery: `
+        <rect x="2" y="4" width="13" height="13" rx="1"/>
+        <path d="M15 9h4l3 4v4h-7"/>
+        <circle cx="6" cy="18" r="2"/>
+        <circle cx="18" cy="18" r="2"/>
+    `,
+    Event: `
+        <rect x="3" y="5" width="18" height="16" rx="2"/>
+        <path d="M16 3v4M8 3v4M3 10h18"/>
+    `,
+    User: `
+        <circle cx="12" cy="8" r="4"/>
+        <path d="M4 21v-2a8 8 0 0 1 16 0v2"/>
+    `
+};
+
+function createSearchIcon(category) {
+    const icon = document.createElement("span");
+
+    icon.className =
+        `global-result-icon icon-${category.toLowerCase()}`;
+
+    icon.innerHTML = `
+        <svg width="20" height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round">
+            ${searchIcons[category] || ""}
+        </svg>
+    `;
+
+    return icon;
+}
+
 async function searchEverything(searchTerm) {
-    const resultsContainer = document.getElementById("globalSearchResults");
+    const version = ++searchVersion;
+
+    const resultsContainer =
+        document.getElementById("globalSearchResults");
+
     const term = searchTerm.trim();
 
     resultsContainer.replaceChildren();
 
-    if (!term) {
+    if (!currentProfile || term.length < 2) {
         resultsContainer.classList.add("hidden");
         return;
     }
 
     resultsContainer.classList.remove("hidden");
+    resultsContainer.classList.add("global-search-panel");
 
-    const { data: items, error: itemsError } = await supabase
-        .from("items")
-        .select("item_id, item_name")
-        .ilike("item_name", `%${term}%`)
-        .limit(5);
+    const loading = document.createElement("div");
 
-    const { data: requisitions, error: requisitionsError } = await supabase
-        .from("requisitions")
-        .select("requisition_id, requisition_number, purpose")
-        .or(`requisition_number.ilike.%${term}%,purpose.ilike.%${term}%`)
-        .limit(5);
+    loading.className = "global-search-state";
+    loading.textContent = "Searching...";
 
-    const { data: purchaseOrders, error: purchaseError } = await supabase
-        .from("purchase_orders")
-        .select("po_id, po_number")
-        .ilike("po_number", `%${term}%`)
-        .limit(5);
+    resultsContainer.appendChild(loading);
 
-    const { data: suppliers, error: suppliersError } = await supabase
-        .from("suppliers")
-        .select("supplier_id, supplier_name")
-        .ilike("supplier_name", `%${term}%`)
-        .limit(5);
+    const pattern = `%${term}%`;
+    const tasks = [];
 
-    const { data: deliveries, error: deliveriesError } = await supabase
-        .from("event_deliveries")
-        .select("delivery_id, delivery_number")
-        .ilike("delivery_number", `%${term}%`)
-        .limit(5);
+    // ========================================
+    // HELPER: REGISTER SEARCH QUERY
+    // ========================================
 
-    const { data: events, error: eventsError } = await supabase
-        .from("events")
-        .select("event_id, event_name")
-        .ilike("event_name", `%${term}%`)
-        .limit(5);
+    function addSearch(category, query, mapper) {
+        tasks.push(
+            Promise.resolve(query)
+                .then(({ data, error }) => {
+                    if (error) {
+                        console.error(
+                            `${category} search error:`,
+                            error
+                        );
 
-    const { data: users, error: usersError } = await supabase
-        .from("users")
-        .select("id, first_name, last_name, email, role, department")
-        .limit(100);
+                        return {
+                            failed: true,
+                            results: []
+                        };
+                    }
 
-    const errors = [
-        itemsError,
-        requisitionsError,
-        purchaseError,
-        suppliersError,
-        deliveriesError,
-        eventsError,
-        usersError
-    ].filter(Boolean);
+                    return {
+                        failed: false,
+                        results: (data || []).map(mapper)
+                    };
+                })
+                .catch(error => {
+                    console.error(
+                        `${category} search error:`,
+                        error
+                    );
 
-    if (errors.length > 0) {
-        console.error("Global search error:", errors);
-        resultsContainer.textContent = "Unable to complete search.";
-        return;
+                    return {
+                        failed: true,
+                        results: []
+                    };
+                })
+        );
     }
 
-    const results = [];
+    // ========================================
+    // 1. INVENTORY SEARCH
+    // ========================================
 
-    items?.forEach(item => {
-        results.push({
+    addSearch(
+        "Inventory",
+        supabase
+            .from("items")
+            .select("item_id, item_name")
+            .eq("is_active", true)
+            .ilike("item_name", pattern)
+            .limit(5),
+        item => ({
+            id: item.item_id,
             category: "Inventory",
-            title: item.item_name
-        });
-    });
+            title: item.item_name,
+            description: "Inventory item",
+            href: "inventory.html"
+        })
+    );
 
-    requisitions?.forEach(request => {
-        results.push({
+    // ========================================
+    // 2. REQUISITION SEARCH
+    // ========================================
+
+    function requisitionSearch(column) {
+        let query = supabase
+            .from("requisitions")
+            .select(`
+                requisition_id,
+                requisition_number,
+                purpose,
+                status
+            `)
+            .ilike(column, pattern)
+            .limit(5);
+
+        if (currentProfile.role === "Department Staff") {
+            query = query.eq(
+                "requested_by",
+                currentProfile.id
+            );
+        }
+
+        return query;
+    }
+
+    function mapRequisition(request) {
+        return {
+            id: request.requisition_id,
             category: "Requisition",
-            title: request.requisition_number || `Requisition #${request.requisition_id}`
+            title: request.requisition_number ||
+                `Requisition #${request.requisition_id}`,
+            description: request.purpose || request.status,
+            href: "requisitions.html"
+        };
+    }
+
+    addSearch(
+        "Requisition",
+        requisitionSearch("requisition_number"),
+        mapRequisition
+    );
+
+    addSearch(
+        "Requisition",
+        requisitionSearch("purpose"),
+        mapRequisition
+    );
+
+    // ========================================
+    // 3. PURCHASE ORDER SEARCH
+    // ========================================
+
+    if (canViewPurchaseOrders()) {
+        addSearch(
+            "Purchasing",
+            supabase
+                .from("purchase_orders")
+                .select("po_id, po_number")
+                .ilike("po_number", pattern)
+                .limit(5),
+            po => ({
+                id: po.po_id,
+                category: "Purchasing",
+                title: po.po_number,
+                description: "Purchase order",
+                href: "purchasing.html"
+            })
+        );
+    }
+
+    // ========================================
+    // 4. SUPPLIER SEARCH
+    // ========================================
+
+    if (canViewSuppliers()) {
+        addSearch(
+            "Supplier",
+            supabase
+                .from("suppliers")
+                .select("supplier_id, supplier_name")
+                .ilike("supplier_name", pattern)
+                .limit(5),
+            supplier => ({
+                id: supplier.supplier_id,
+                category: "Supplier",
+                title: supplier.supplier_name,
+                description: "Supplier",
+                href: canAccessModule(
+                    currentProfile,
+                    "purchasing"
+                )
+                    ? "purchasing.html"
+                    : null
+            })
+        );
+    }
+
+    // ========================================
+    // 5. DELIVERY SEARCH
+    // ========================================
+
+    if (canViewEventDeliveries()) {
+        addSearch(
+            "Delivery",
+            supabase
+                .from("event_deliveries")
+                .select("delivery_id, delivery_number")
+                .ilike("delivery_number", pattern)
+                .limit(5),
+            delivery => ({
+                id: delivery.delivery_id,
+                category: "Delivery",
+                title: delivery.delivery_number,
+                description: "Event delivery",
+                href: "delivery.html"
+            })
+        );
+    }
+
+    // ========================================
+    // 6. EVENT SEARCH
+    // ========================================
+
+    if (canViewEvents()) {
+        addSearch(
+            "Event",
+            supabase
+                .from("events")
+                .select("event_id, event_name")
+                .ilike("event_name", pattern)
+                .limit(5),
+            event => ({
+                id: event.event_id,
+                category: "Event",
+                title: event.event_name,
+                description: "Event record",
+                href: "delivery.html"
+            })
+        );
+    }
+
+    // ========================================
+    // 7. USER SEARCH — ADMIN ONLY
+    // ========================================
+
+    if (canViewUserDirectory()) {
+        const userColumns = [
+            "first_name",
+            "last_name",
+            "email",
+            "role",
+            "department"
+        ];
+
+        userColumns.forEach(column => {
+            addSearch(
+                "User",
+                supabase
+                    .from("users")
+                    .select(`
+                        id,
+                        first_name,
+                        last_name,
+                        email,
+                        role,
+                        department
+                    `)
+                    .ilike(column, pattern)
+                    .limit(5),
+                user => ({
+                    id: user.id,
+                    category: "User",
+                    title:
+                        `${user.first_name} ${user.last_name}`,
+                    description: user.department
+                        ? `${user.role} · ${user.department}`
+                        : user.role,
+                    href: "users.html"
+                })
+            );
+        });
+    }
+
+    // ========================================
+    // 8. LOAD RESULTS
+    // ========================================
+
+    const responses = await Promise.all(tasks);
+
+    // Ignore outdated search responses
+
+    if (version !== searchVersion) return;
+
+    resultsContainer.replaceChildren();
+
+    const hasError = responses.some(
+        response => response.failed
+    );
+
+    const uniqueResults = new Map();
+
+    responses.forEach(response => {
+        response.results.forEach(result => {
+            const key =
+                `${result.category}-${result.id}`;
+
+            uniqueResults.set(key, result);
         });
     });
 
-    purchaseOrders?.forEach(po => {
-        results.push({
-            category: "Purchasing",
-            title: po.po_number
-        });
-    });
+    const results = [...uniqueResults.values()];
 
-    suppliers?.forEach(supplier => {
-        results.push({
-            category: "Supplier",
-            title: supplier.supplier_name
-        });
-    });
-
-    deliveries?.forEach(delivery => {
-        results.push({
-            category: "Delivery",
-            title: delivery.delivery_number
-        });
-    });
-
-    events?.forEach(event => {
-        results.push({
-            category: "Event",
-            title: event.event_name
-        });
-    });
-
-    users?.filter(user =>
-        `${user.first_name} ${user.last_name} ${user.email} ${user.role} ${user.department || ""}`
-            .toLowerCase()
-            .includes(term.toLowerCase())
-    ).slice(0, 5).forEach(user => {
-        results.push({
-            category: "User",
-            title: `${user.first_name} ${user.last_name} (${user.email})`
-        });
-    });
+    // ========================================
+    // 9. EMPTY STATE
+    // ========================================
 
     if (results.length === 0) {
-        resultsContainer.textContent = "No matching records found.";
+        const empty = document.createElement("div");
+
+        empty.className = "global-search-state";
+
+        empty.textContent = hasError
+            ? "Search could not be completed."
+            : `No matching records for "${term}".`;
+
+        resultsContainer.appendChild(empty);
         return;
     }
+
+    // ========================================
+    // 10. SEARCH HEADER
+    // ========================================
+
+    const header = document.createElement("div");
+    header.className = "global-search-header";
+
+    const heading = document.createElement("span");
+    heading.textContent = "Search results";
+
+    const count = document.createElement("span");
+    count.className = "global-search-count";
+
+    count.textContent = results.length > 15
+        ? `Showing 15 of ${results.length}`
+        : `${results.length} ${
+            results.length === 1 ? "match" : "matches"
+        }`;
+
+    header.append(heading, count);
+    resultsContainer.appendChild(header);
+
+    // ========================================
+    // 11. DISPLAY SEARCH RESULTS
+    // ========================================
+
+    const list = document.createElement("div");
+    list.className = "global-search-list";
 
     results.slice(0, 15).forEach(result => {
-        const resultItem = document.createElement("div");
-        resultItem.className = "search-result-item";
+        const row = document.createElement(
+            result.href ? "a" : "div"
+        );
+
+        row.className = "global-search-result";
+
+        if (result.href) {
+            row.href = result.href;
+        }
+
+        const icon = createSearchIcon(result.category);
+
+        const content = document.createElement("div");
+        content.className = "global-result-content";
 
         const title = document.createElement("strong");
+        title.className = "global-result-title";
         title.textContent = result.title;
 
-        const category = document.createElement("small");
+        const description = document.createElement("span");
+
+        description.className =
+            "global-result-description";
+
+        description.textContent = result.description;
+
+        const category = document.createElement("span");
+        category.className = "global-result-category";
         category.textContent = result.category;
 
-        resultItem.append(title, category);
-        resultsContainer.appendChild(resultItem);
+        content.append(title, description, category);
+
+        row.append(icon, content);
+
+        if (result.href) {
+            const arrow = document.createElement("span");
+
+            arrow.className = "global-result-arrow";
+
+            arrow.innerHTML = `
+                <svg width="16" height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2">
+                    <path d="m9 18 6-6-6-6"/>
+                </svg>
+            `;
+
+            row.appendChild(arrow);
+        }
+
+        list.appendChild(row);
     });
 
-    console.log("Global search completed:", results.length, "results");
+    resultsContainer.appendChild(list);
+
+    // ========================================
+    // 12. SEARCH FOOTER
+    // ========================================
+
+    const footer = document.createElement("div");
+
+    footer.className = "global-search-footer";
+
+    footer.textContent = hasError
+        ? "Some search categories could not be loaded."
+        : "Showing results available to your account";
+
+    resultsContainer.appendChild(footer);
 }
 
-// Global Search Event Listener
-const globalSearch = document.getElementById("globalSearch");
+// ========================================
+// GLOBAL SEARCH EVENT LISTENERS
+// ========================================
 
-globalSearch.addEventListener("input", async () => {
-    const searchTerm = globalSearch.value.trim();
+const globalSearch =
+    document.getElementById("globalSearch");
 
-    if (searchTerm.length < 2) {
-        document.getElementById("globalSearchResults").classList.add("hidden");
+const globalSearchResults =
+    document.getElementById("globalSearchResults");
+
+let searchTimer;
+
+globalSearch.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+
+    // Invalidate any ongoing search
+
+    searchVersion++;
+
+    const term = globalSearch.value.trim();
+
+    globalSearchResults.replaceChildren();
+
+    if (term.length < 2) {
+        globalSearchResults.classList.add("hidden");
         return;
     }
 
-    await searchEverything(searchTerm);
+    searchTimer = setTimeout(() => {
+        searchEverything(term);
+    }, 300);
+});
+
+// Close search when clicking outside
+
+document.addEventListener("click", event => {
+    if (
+        !globalSearch.contains(event.target) &&
+        !globalSearchResults.contains(event.target)
+    ) {
+        clearTimeout(searchTimer);
+        searchVersion++;
+        globalSearchResults.classList.add("hidden");
+    }
+});
+
+// Reopen search when focusing the input
+
+globalSearch.addEventListener("focus", () => {
+    if (globalSearch.value.trim().length >= 2) {
+        searchEverything(globalSearch.value);
+    }
+});
+
+// Keyboard shortcuts
+
+document.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+        clearTimeout(searchTimer);
+        searchVersion++;
+        globalSearchResults.classList.add("hidden");
+        globalSearch.blur();
+    }
+
+    if (
+        (event.ctrlKey || event.metaKey) &&
+        event.key.toLowerCase() === "k"
+    ) {
+        event.preventDefault();
+        globalSearch.focus();
+    }
 });
 
 
@@ -686,19 +1518,6 @@ protectDashboard().then(isAuthorized => {
         loadRecentRequisitions();
         loadNotifications();
     }
-});
-
-// Logout
-document.getElementById("logoutBtn").addEventListener("click", async () => {
-    const { error } = await supabase.auth.signOut();
-
-    if (error) {
-        console.error("Logout error:", error.message);
-        alert("Unable to log out. Please try again.");
-        return;
-    }
-
-    window.location.href = "../index.html";
 });
 
 // Display current date
