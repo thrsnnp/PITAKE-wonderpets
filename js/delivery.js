@@ -1,0 +1,1896 @@
+
+import { supabase } from "./supabaseClient.js";
+
+
+let canManageSupplierReturns = false;
+document.addEventListener("DOMContentLoaded", () => {
+  const $ = id => document.getElementById(id);
+  const today = () => { const d = new Date(); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
+  let deliveries = [], eligibleRequisitions = [];
+  let preparationTarget = null;
+  let selectedId = null;
+  let currentUser = null;
+  let eventBusy = false, usageRetry = null, returnRetry = null;
+
+  const selected = () =>
+    deliveries.find((delivery) => delivery.id === selectedId);
+
+  function formatDate(iso) {
+    if (!iso) return "—";
+
+    return new Date(`${iso}T00:00:00`).toLocaleDateString(
+      "en-GB",
+      {
+        day: "2-digit",
+        month: "short",
+        year: "numeric"
+      }
+    );
+  }
+
+  function make(tag, text = "", className = "") {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    if (className) element.className = className;
+    return element;
+  }
+
+  function open(id) {
+    $(id).hidden = false;
+  }
+
+  function close(id) {
+    if(eventBusy) return;
+    $(id).hidden = true;
+  }
+
+  function statusBadge(status) {
+    const badge = make(
+      "span",
+      status,
+      "delivery-status delivery-status-" +
+        status.toLowerCase().replaceAll(" ", "-")
+    );
+    return badge;
+  }
+
+  function refresh() {
+    const search = $("deliverySearch").value.toLowerCase().trim();
+    const status = $("deliveryStatusFilter").value;
+    const requester = $("deliveryRequesterFilter").value;
+    const date = $("deliveryDateFilter").value;
+
+    const filtered = deliveries.filter((delivery) => {
+      const searchable =
+        `${delivery.id} ${delivery.requisition} ${delivery.event} ${delivery.venue} ${delivery.requester} ${delivery.items.map(i=>i.name).join(" ")}`.toLowerCase();
+
+      return (
+        searchable.includes(search) &&
+        (!status || delivery.status === status) &&
+        (!requester || delivery.requester === requester) &&
+        (!date || delivery.isoDate === date)
+      );
+    });
+
+    const body = $("deliveryTableBody");
+    body.replaceChildren();
+
+    if (filtered.length === 0) {
+      const row = document.createElement("tr");
+      const cell = make(
+        "td",
+        "No deliveries found.",
+        "delivery-empty"
+      );
+      cell.colSpan = 8;
+      row.appendChild(cell);
+      body.appendChild(row);
+    }
+
+    filtered.forEach((delivery) => {
+      const row = document.createElement("tr");
+
+      [
+        delivery.id,
+        delivery.event,
+        formatDate(delivery.isoDate),
+        delivery.requester,
+        `${delivery.items.length} line items`,
+        formatDate(delivery.releaseDate)
+      ].forEach((value) => {
+        row.appendChild(make("td", value));
+      });
+
+      const statusCell = document.createElement("td");
+      statusCell.appendChild(statusBadge(delivery.status));
+      row.appendChild(statusCell);
+
+      const actionCell = document.createElement("td");
+      const viewButton = make(
+        "button",
+        delivery.queue && delivery.canPrepare ? "Prepare Items" : "View",
+        "delivery-view-btn"
+      );
+      viewButton.type = "button";
+      viewButton.addEventListener("click", () => {
+        if(delivery.queue && delivery.canPrepare) openPreparation(delivery); else showDetails(delivery.id);
+      });
+      actionCell.appendChild(viewButton);
+      row.appendChild(actionCell);
+
+      row.addEventListener("click", (event) => {
+        if (!event.target.closest("button")) {
+          showDetails(delivery.id);
+        }
+      });
+
+      body.appendChild(row);
+    });
+
+    $("deliveryCount").textContent =
+      `Showing ${filtered.length} of ${deliveries.length} deliveries`;
+
+    $("totalDeliveries").textContent = deliveries.length;
+
+    $("pendingDeliveries").textContent = deliveries.filter(
+      (delivery) => delivery.status === "Ready for Preparation"
+    ).length;
+
+    $("releasedItems").textContent = deliveries.reduce(
+      (sum, delivery) =>
+        sum + delivery.items.reduce(
+          (itemSum, item) => itemSum + item.released,
+          0
+        ),
+      0
+    );
+
+    $("pendingReturns").textContent = deliveries.filter(
+      (delivery) =>
+        delivery.status === "Released" ||
+        delivery.status === "Partially Returned"
+    ).length;
+
+    populateRequesterFilter();
+  }
+
+  function populateRequesterFilter() {
+    const filter = $("deliveryRequesterFilter");
+    const currentValue = filter.value;
+
+    filter.replaceChildren(
+      new Option("All requesters", "")
+    );
+
+    const requesters = [
+      ...new Set(deliveries.map((delivery) => delivery.requester))
+    ].sort();
+
+    requesters.forEach((name) => {
+      filter.add(new Option(name, name));
+    });
+
+    filter.value = requesters.includes(currentValue)
+      ? currentValue
+      : "";
+  }
+
+  function showDetails(id) {
+    selectedId = id;
+
+    const delivery = selected();
+    if (!delivery) return;
+
+    $("deliveryDetailsTitle").textContent = delivery.id;
+    $("detailEventName").textContent = delivery.event;
+
+    $("detailEventInfo").textContent =
+      `${formatDate(delivery.isoDate)} · ${delivery.venue}`;
+
+    $("detailRequester").textContent = delivery.requester;
+    $("detailPersonnel").textContent = delivery.personnel;
+    $("detailRequisition").textContent = delivery.requisition;
+
+    $("detailStatus").replaceWith(
+      Object.assign(statusBadge(delivery.status), {
+        id: "detailStatus"
+      })
+    );
+
+    renderChecklist(delivery);
+    renderActions(delivery);
+
+    open("deliveryDetailsModal");
+  }
+
+  function renderChecklist(delivery) {
+    const container = $("deliveryChecklist");
+    container.replaceChildren();
+
+    const header = make(
+      "div",
+      "",
+      "delivery-checklist-header"
+    );
+
+    ["Item", "Req.", "Prep.", "Rel.", "Used", "Return"].forEach(
+      (label) => header.appendChild(make("span", label))
+    );
+
+    container.appendChild(header);
+
+    delivery.items.forEach((item) => {
+      const row = make(
+        "div",
+        "",
+        "delivery-checklist-row"
+      );
+
+      const description = document.createElement("div");
+      description.appendChild(make("strong", item.name));
+      description.appendChild(
+        make("small", `${item.type} · ${item.condition}`)
+      );
+
+      row.appendChild(description);
+      row.appendChild(make("span", String(item.requested)));
+      row.appendChild(make("span", String(item.prepared)));
+      row.appendChild(make("span", String(item.released)));
+
+      row.appendChild(
+        make(
+          "span",
+          item.type === "Consumable" ? String(item.used) : "—"
+        )
+      );
+
+      row.appendChild(
+        make(
+          "span",
+          String(item.returned)
+        )
+      );
+
+      container.appendChild(row);
+    });
+  }
+
+  function renderActions(delivery) {
+    const footer = $("deliveryActionFooter"); footer.replaceChildren();
+    const action = (label, fn) => { const b=make("button",label,"delivery-primary-btn"); b.type="button"; b.disabled=eventBusy; b.onclick=fn; footer.append(b); };
+    if(delivery.queue) { if(delivery.canPrepare && delivery.items.length) action("Prepare Items",()=>openPreparation(delivery)); else footer.append(make("p","View only — preparation requires authorization and visible item details.","delivery-workflow-note")); return; }
+    if(!delivery.reqId || !delivery.canPrepare) {footer.append(make("p","View only — no authorized workflow actions.","delivery-workflow-note"));return;}
+    if(delivery.status==="Pending Preparation") action("Prepare Items",()=>advanceEvent(delivery,"prepare_event_delivery","Prepare all approved items? All shortages must be resolved."));
+    else if(delivery.status==="Ready for Release") action("Release Items",()=>advanceEvent(delivery,"release_event_delivery","Release all prepared items? This deducts physical and reserved inventory."));
+    else if(canManageSupplierReturns && ["Released","Partially Returned"].includes(delivery.status)) {
+      if(delivery.items.some(i=>i.type==="Consumable" && outstanding(i)>0)) action("Record Usage",()=>openUsage(delivery));
+      if(delivery.items.some(i=>outstanding(i)>0)) action("Inspect Returns",()=>openReturns(delivery));
+    }
+    if(!footer.children.length) footer.append(make("p","No further inventory actions available.","delivery-workflow-note"));
+  }
+  const outstanding = i => Number(i.released)-Number(i.used)-Number(i.returned);
+  async function reloadEvent(d) {try {await loadDeliveries(); if(!$('deliveryDetailsModal').hidden) showDetails(d.id);} catch(e){showLoadError(e); await deliveryMessage("Saved, but refresh failed. Reload the page: "+e.message);}}
+  async function eventMutation(d, rpc, args, prompt, modal, retry) {
+    if(eventBusy || !d.reqId || (["prepare_event_delivery","release_event_delivery"].includes(rpc) ? !d.canPrepare : !canManageSupplierReturns)) return;
+    eventBusy=true; renderActions(d);
+    const form=modal?$(modal).querySelector('form'):null;
+    const controls=form?[...form.elements].filter(e=>!e.disabled):[]; controls.forEach(e=>e.disabled=true);
+    try {
+      if(!await deliveryConfirm(prompt)) return;
+      const {data,error}=await supabase.rpc(rpc,args); if(error) throw error;
+      if(!data?.success) throw new Error("Server did not confirm success.");
+      if(retry==='usage') usageRetry=null; if(retry==='return') returnRetry=null;
+      if(modal) $(modal).hidden=true;
+      await reloadEvent(d); await deliveryMessage(data.message||"Delivery updated.");
+    } catch(e){await deliveryMessage("Unable to confirm update: "+e.message+". Refresh to verify before changing the request; retry identical details if needed.");}
+    finally {eventBusy=false;controls.forEach(e=>e.disabled=false);if(selected()) renderActions(selected());}
+  }
+  function advanceEvent(d,rpc,prompt){return eventMutation(d,rpc,{p_delivery_id:d.dbId},prompt);}
+  function openUsage(d){
+    const root=$("deliveryUsageItems");root.replaceChildren();
+    const group=make("div","","delivery-form-group"), select=make("select");select.id="eventUsageItem";select.required=true;
+    for(const i of d.items.filter(i=>i.type==="Consumable"&&outstanding(i)>0)) select.add(new Option(`${i.name} — outstanding ${outstanding(i)}`,String(i.dbId)));
+    const qty=make("input");qty.id="eventUsageQty";qty.type="number";qty.min=1;qty.step=1;qty.required=true;
+    const remarks=make("textarea");remarks.id="eventUsageRemarks";remarks.placeholder="Optional remarks";
+    const sync=()=>{qty.max=outstanding(d.items.find(i=>String(i.dbId)===select.value));qty.value="";};select.onchange=sync;sync();
+    group.append(make("label","Consumable"),select,make("label","Quantity used"),qty,make("label","Remarks"),remarks);root.append(group);open("deliveryUsageModal");
+  }
+  $("deliveryUsageForm").onsubmit=e=>{e.preventDefault();const d=selected();if(!d||eventBusy)return;const args={p_delivery_item_id:Number($("eventUsageItem").value),p_quantity:Number($("eventUsageQty").value),p_remarks:$("eventUsageRemarks").value.trim()||null};const key=JSON.stringify(args);if(usageRetry?.key!==key)usageRetry={key,id:crypto.randomUUID()};eventMutation(d,"record_delivery_item_usage",{...args,p_request_id:usageRetry.id},"Record this consumable usage?", "deliveryUsageModal","usage");};
+  async function openReturns(d){
+    if(eventBusy)return;eventBusy=true;renderActions(d);
+    try {
+      const root=$("deliveryReturnItems");root.replaceChildren();$("deliveryReturnRemarks").value="";
+      const personnel=make("select");personnel.id="eventReturnedBy";personnel.required=true;personnel.add(new Option("Select returning personnel",""));
+      const users=await fetchReportPages("users","id,first_name,last_name",q=>q.eq("is_active",true).order("id"));for(const u of users)personnel.add(new Option(`${u.first_name} ${u.last_name}`,u.id));
+      const group=make("div","","delivery-form-group");group.append(make("label","Returned by"),personnel);root.append(group);
+      const conditions=["Good","Damaged","Defective","Needs Maintenance"];
+      for(const i of d.items.filter(i=>outstanding(i)>0)){
+        const card=make("div","","event-requisition-card");card.append(make("strong",`${i.name} — outstanding ${outstanding(i)}`));
+        if(i.type==="Equipment"){
+          const assets=await fetchReportPages("delivery_item_assets","asset_id,item_assets(asset_code)",q=>q.eq("delivery_item_id",i.dbId).eq("asset_status","Released").order("asset_id"));
+          for(const a of assets){const row=make("div","","delivery-form-group");const sel=make("select");sel.dataset.item=i.dbId;sel.dataset.asset=a.asset_id;sel.add(new Option("Not returned",""));for(const condition of conditions)sel.add(new Option(condition,condition));row.append(make("label",a.item_assets?.asset_code||`Asset #${a.asset_id}`),sel);card.append(row);}
+        }else for(const condition of conditions){const row=make("div","","delivery-form-group");const qty=make("input");qty.type="number";qty.min=0;qty.max=outstanding(i);qty.step=1;qty.value=0;qty.dataset.item=i.dbId;qty.dataset.condition=condition;row.append(make("label",condition),qty);card.append(row);}
+        root.append(card);
+      }open("deliveryReturnModal");
+    }catch(e){await deliveryMessage("Unable to load return details: "+e.message);}finally{eventBusy=false;renderActions(d);}
+  }
+  $("deliveryReturnForm").onsubmit=e=>{e.preventDefault();const d=selected();if(!d||eventBusy)return;const lines=[];for(const el of $("deliveryReturnItems").querySelectorAll("[data-item]")){if(el.dataset.asset){if(el.value)lines.push({delivery_item_id:Number(el.dataset.item),quantity:1,condition:el.value,asset_ids:[Number(el.dataset.asset)]});}else if(Number(el.value)>0)lines.push({delivery_item_id:Number(el.dataset.item),quantity:Number(el.value),condition:el.dataset.condition});}if(!lines.length){deliveryMessage("Select at least one returned item.");return;}for(const i of d.items){if(lines.filter(l=>l.delivery_item_id===Number(i.dbId)).reduce((s,l)=>s+l.quantity,0)>outstanding(i)){deliveryMessage("Return exceeds outstanding quantity for "+i.name);return;}}const args={p_delivery_id:d.dbId,p_returned_by:$("eventReturnedBy").value,p_items:lines,p_remarks:$("deliveryReturnRemarks").value.trim()||null};const key=JSON.stringify(args);if(returnRetry?.key!==key)returnRetry={key,id:crypto.randomUUID()};eventMutation(d,"record_event_delivery_return",{...args,p_request_id:returnRetry.id},"Confirm these inspected returns?", "deliveryReturnModal","return");};
+  function openPreparation(d) {
+    if(eventBusy || !d.queue || !d.canPrepare || !d.items.length) return;
+    preparationTarget=d;
+    $("createDeliveryForm").reset();
+    $("deliveryRequisitionNote").textContent=`${d.requisition} · ${d.requester} · ${d.department} — Fully reserved. Stock is deducted only upon release.`;
+    const root=$("deliveryItemRows"); root.replaceChildren();
+    for(const i of d.items){const card=make("div","","event-requisition-card");card.append(make("strong",i.name),make("p",`Approved: ${i.requested} · Reserved: ${i.requested}`));root.append(card);}
+    $("deliveryDetailsModal").hidden=true;
+    open("createDeliveryModal");
+  }
+  async function loadDeliveries() {
+    const rows = await fetchReportPages("event_deliveries", "delivery_id,delivery_number,delivery_status,requested_by,prepared_by,requisition_id,release_date,events(event_name,event_date,venue),delivery_items(delivery_item_id,quantity_requested,quantity_prepared,quantity_released,quantity_used,quantity_returned,condition_before,condition_after,items(item_name,category_id))", q => q.order("delivery_id", {ascending:false}));
+    const ids = [...new Set(rows.flatMap(r => [r.requested_by,r.prepared_by]).filter(Boolean))];
+    const names = new Map();
+    for(let i=0;i<ids.length;i+=100) {
+      const {data,error} = await supabase.from("users").select("id,first_name,last_name").in("id",ids.slice(i,i+100));
+      if(!error) for(const u of data||[]) names.set(u.id,[u.first_name,u.last_name].filter(Boolean).join(" "));
+    }
+    const person = id => id ? names.get(id)||"User (name unavailable)" : "—";
+    deliveries = rows.map(r => ({dbId:r.delivery_id,reqId:r.requisition_id,id:r.delivery_number,event:r.events?.event_name||"—",isoDate:r.events?.event_date||"",venue:r.events?.venue||"—",requester:person(r.requested_by),personnel:person(r.prepared_by),requisition:r.requisition_id ? `#${r.requisition_id}` : "—",releaseDate:r.release_date?.slice(0,10)||"",status:({Pending:"Pending Preparation",Prepared:"Ready for Release"})[r.delivery_status]||r.delivery_status,items:(r.delivery_items||[]).map(i=>({dbId:i.delivery_item_id,name:i.items?.item_name||"Unknown item",type:({1:"Consumable",2:"Equipment",3:"Rental Costume"})[i.items?.category_id]||"Item",requested:i.quantity_requested,prepared:i.quantity_prepared,released:i.quantity_released,used:i.quantity_used,returned:i.quantity_returned,condition:i.condition_after||i.condition_before||"—"}))}));
+    const {data:queue,error:queueError}=await supabase.rpc("get_ready_event_requisitions");
+    if(queueError) throw queueError;
+    const ready=[];
+    for(const r of queue||[]){
+      const {data:lines,error}=await supabase.from("requisition_items").select("approved_quantity,items(item_name,category_id)").eq("requisition_id",r.requisition_id);
+      const items=(lines||[]).map(i=>({name:i.items?.item_name||"Unknown item",type:({1:"Consumable",2:"Equipment",3:"Rental Costume"})[i.items?.category_id]||"Item",requested:i.approved_quantity,prepared:0,released:0,used:0,returned:0,condition:"Reserved"}));
+      const complete=!error && items.length===Number(r.total_items) && items.reduce((s,i)=>s+Number(i.requested),0)===Number(r.total_quantity);
+      ready.push({queue:true,reqId:r.requisition_id,id:r.requisition_number,requisition:r.requisition_number,event:r.purpose||"Approved requisition",isoDate:"",venue:"Event details not yet recorded",requester:r.requester_name,department:r.department,personnel:"—",releaseDate:"",status:"Ready for Preparation",canPrepare:r.can_prepare&&complete,items:complete?items:[]});
+    }
+    for(const d of deliveries){if(!d.reqId)continue;const {data,error}=await supabase.rpc("can_manage_event_delivery",{p_requisition_id:d.reqId});d.canPrepare=!error&&data===true;}
+    deliveries=[...ready,...deliveries];
+    refresh();
+  }
+  function showLoadError(error) {
+    const row = make("tr"); const cell = make("td", "Unable to load deliveries: " + error.message, "delivery-empty"); cell.colSpan=8; row.append(cell); $("deliveryTableBody").replaceChildren(row);
+  }
+  async function createDelivery(event) {
+    event.preventDefault(); const d=preparationTarget; if(!d?.canPrepare||eventBusy)return;
+    const submit=event.currentTarget.querySelector('[type="submit"]');
+    eventBusy=true; submit.disabled=true;
+    try {
+      const {data,error}=await supabase.rpc("prepare_delivery_from_requisition",{p_requisition_id:d.reqId,p_event_name:$("deliveryEventName").value.trim(),p_event_date:$("deliveryEventDate").value,p_venue:$("deliveryVenue").value.trim(),p_client_name:$("deliveryClientName").value.trim(),p_remarks:$("deliveryRemarks").value.trim()||null});
+      if(error)throw error;
+      if(!data?.success)throw new Error("Server did not confirm preparation.");
+      $("createDeliveryModal").hidden=true; preparationTarget=null;
+      try {await loadDeliveries();} catch(error){showLoadError(error); await deliveryMessage("Prepared successfully, but refresh failed: "+error.message);return;}
+      await deliveryMessage(data.message||"Items prepared successfully.");
+    } catch(error){await deliveryMessage("Unable to confirm preparation: "+error.message+". Refresh before retrying.");}
+    finally {eventBusy=false;submit.disabled=false;}
+  }
+  async function loadProfile() {
+    try {
+      const {
+        data: { user },
+        error: authError
+      } = await supabase.auth.getUser();
+
+      if (authError || !user) return;
+
+      const { data: profile, error } = await supabase
+        .from("users")
+        .select("first_name, last_name, role, department, is_active")
+        .eq("id", user.id)
+        .maybeSingle();
+
+      if (error) {
+        console.warn("Profile loading failed:", error.message);
+        return;
+      }
+
+      const name = [
+        profile?.first_name,
+        profile?.last_name
+      ].filter(Boolean).join(" ");
+
+      currentUser = {
+        name: name || user.email || "User"
+      };
+
+      canManageSupplierReturns = profile?.is_active === true && profile.role === "Admin";
+      if (document.getElementById("newSupplierReturn")) document.getElementById("newSupplierReturn").hidden = !canManageSupplierReturns;
+      $("userName").textContent = currentUser.name;
+      $("userRole").textContent = profile?.role || "User";
+
+      $("userAvatar").textContent = name
+        ? name.split(" ").map((part) => part[0]).slice(0, 2).join("").toUpperCase()
+        : "U";
+    } catch (error) {
+      console.warn("Unable to load user profile:", error);
+    }
+  }
+
+  // CREATE DELIVERY EVENTS
+
+  $("createDeliveryForm").addEventListener("submit",createDelivery);
+  $("eventDeliveriesTab").addEventListener("click",()=>loadDeliveries().catch(showLoadError));
+
+  // MODAL CLOSE BUTTONS
+
+  [
+    ["closeCreateDelivery", "createDeliveryModal"],
+    ["cancelCreateDelivery", "createDeliveryModal"],
+    ["closeDeliveryDetails", "deliveryDetailsModal"],
+    ["closeUsageModal", "deliveryUsageModal"],
+    ["cancelUsageModal", "deliveryUsageModal"],
+    ["closeReturnModal", "deliveryReturnModal"],
+    ["cancelReturnModal", "deliveryReturnModal"]
+  ].forEach(([buttonId, modalId]) => {
+    $(buttonId).addEventListener("click", () => close(modalId));
+  });
+
+  [
+    "createDeliveryModal",
+    "deliveryDetailsModal",
+    "deliveryUsageModal",
+    "deliveryReturnModal"
+  ].forEach((id) => {
+    $(id).addEventListener("click", (event) => {
+      if (event.target === $(id)) {
+        close(id);
+      }
+    });
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      for (const id of [
+        "deliveryReturnModal",
+        "deliveryUsageModal",
+        "createDeliveryModal",
+        "deliveryDetailsModal"
+      ]) {
+        if (!$(id).hidden) {
+          close(id);
+          break;
+        }
+      }
+    }
+  });
+
+  // SEARCH AND FILTER EVENTS
+
+  [
+    "deliverySearch",
+    "deliveryStatusFilter",
+    "deliveryRequesterFilter",
+    "deliveryDateFilter"
+  ].forEach((id) => {
+    $(id).addEventListener("input", refresh);
+  });
+
+  // NOTIFICATION DROPDOWN
+
+  $("notif-btn")?.addEventListener("click", () => {
+    $("notif-popover")?.classList.toggle("hidden");
+  });
+
+  // INITIALIZE PAGE
+
+  refresh();
+  loadProfile().then(()=>{if(!$("eventDeliveriesSection").hidden) return loadDeliveries();}).catch(showLoadError);
+});
+/* ==========================================
+   DELIVERY MODULE TAB NAVIGATION
+   ========================================== */
+
+function switchDeliveryTab(tabName) {
+    const supplierTab =
+        document.getElementById("supplierReceivingTab");
+
+    const eventTab =
+        document.getElementById("eventDeliveriesTab");
+
+    const supplierSection =
+        document.getElementById("supplierReceivingSection");
+
+    const eventSection =
+        document.getElementById("eventDeliveriesSection");
+
+    if (!supplierTab || !eventTab ||
+        !supplierSection || !eventSection) {
+        return;
+    }
+
+    const isSupplier = tabName === "supplier";
+    const isReport = tabName === "reports";
+    const isReturns = tabName === "returns";
+    const reportTab = document.getElementById("deliveryReportsTab");
+    const reportSection = document.getElementById("deliveryReportsSection");
+    reportTab?.classList.toggle("active", isReport);
+    reportTab?.setAttribute("aria-selected", String(isReport));
+    if (reportSection) reportSection.hidden = !isReport;
+    document.getElementById("supplierReturnsTab")?.classList.toggle("active", isReturns);
+    document.getElementById("supplierReturnsTab")?.setAttribute("aria-selected", String(isReturns));
+    const returnsSection = document.getElementById("supplierReturnsSection");
+    if (returnsSection) returnsSection.hidden = !isReturns;
+
+    supplierTab.classList.toggle("active", isSupplier);
+    eventTab.classList.toggle("active", !isSupplier && !isReport && !isReturns);
+
+    supplierTab.setAttribute("aria-selected", String(isSupplier));
+    eventTab.setAttribute("aria-selected", String(!isSupplier && !isReport && !isReturns));
+
+    supplierSection.hidden = !isSupplier;
+    eventSection.hidden = isSupplier || isReport || isReturns;
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    const supplierTab =
+        document.getElementById("supplierReceivingTab");
+
+    const eventTab =
+        document.getElementById("eventDeliveriesTab");
+
+    supplierTab?.addEventListener("click", () => {
+        switchDeliveryTab("supplier");
+    });
+
+    eventTab?.addEventListener("click", () => {
+        switchDeliveryTab("event");
+    });
+
+    document.getElementById("deliveryReportsTab")?.addEventListener("click", () => {
+        switchDeliveryTab("reports");
+        loadDeliveryReports();
+    });
+
+    document.getElementById("supplierReturnsTab")?.addEventListener("click", () => {
+        switchDeliveryTab("returns");
+        loadSupplierReturns();
+    });
+    // Display Supplier Receiving by default
+    switchDeliveryTab("supplier");
+});
+/* ==========================================
+   SUPPLIER RECEIVING — SUPABASE DATA
+   ========================================== */
+
+let supplierPurchaseOrders = [];
+let receivingPendingPOIds = new Set();
+let receivingPendingOnly = false;
+
+function renderReceivingSummary() {
+    const set = (id, value) => {
+        const node = document.getElementById(id);
+        if (node) node.textContent = String(value);
+    };
+    set("receivingTotalPO", supplierPurchaseOrders.length);
+    set("receivingFullyReceived", supplierPurchaseOrders.filter(po => po.purchase_status === "Fully Received").length);
+    set("receivingPartiallyReceived", supplierPurchaseOrders.filter(po => po.purchase_status === "Partially Received").length);
+    set("receivingPendingInspections", receivingPendingReceiptCount);
+    const note = document.getElementById("receivingSummaryNote");
+    if (note) note.textContent = receivingPendingOnly
+        ? "Showing purchase orders with pending goods inspections. Select Total Purchase Orders to clear."
+        : "Live overview of approved purchase orders and goods receipts.";
+}
+
+let receivingPendingReceiptCount = 0;
+async function loadReceivingPendingInspections() {
+    receivingPendingPOIds = new Set();
+    receivingPendingReceiptCount = 0;
+    const poIds = supplierPurchaseOrders.map(po => po.po_id);
+    if (!poIds.length) return;
+    const { data, error } = await supabase.from("goods_receipts")
+        .select("receipt_id, po_id")
+        .in("po_id", poIds)
+        .eq("inspection_status", "Pending")
+        .in("receiving_status", ["Inspecting", "Lacking"]);
+    if (error) throw error;
+    receivingPendingReceiptCount = (data || []).length;
+    receivingPendingPOIds = new Set((data || []).map(receipt => Number(receipt.po_id)));
+}
+
+document.addEventListener("click", event => {
+    const card = event.target.closest("[data-summary-filter]");
+    if (!card) return;
+    const choice = card.dataset.summaryFilter;
+    const statusFilter = document.getElementById("supplierReceivingStatusFilter");
+    if (!statusFilter) return;
+    receivingPendingOnly = choice === "pending";
+    statusFilter.value = choice === "pending" || choice === "all" ? "" : choice;
+    renderReceivingSummary();
+    renderSupplierPurchaseOrders();
+    document.getElementById("supplierReceivingTableBody")?.closest(".delivery-table-container")?.scrollIntoView({behavior:"smooth",block:"nearest"});
+});
+
+
+
+async function loadSupplierPurchaseOrders() {
+    const tableBody =
+        document.getElementById("supplierReceivingTableBody");
+
+    if (!tableBody) return;
+
+    tableBody.innerHTML = `
+        <tr>
+            <td colspan="7" class="delivery-empty">
+                Loading purchase orders...
+            </td>
+        </tr>
+    `;
+
+    try {
+        const { data, error } = await supabase
+            .from("purchase_orders")
+            .select("*")
+            .eq("approval_status", "Approved")
+            .in("purchase_status", [
+                "Ordered",
+                "Partially Received",
+                "Fully Received"
+            ])
+            .order("po_id", { ascending: false });
+
+        if (error) throw error;
+
+supplierPurchaseOrders = data || [];
+
+// Retrieve supplier names
+const supplierIds = [
+    ...new Set(
+        supplierPurchaseOrders
+            .map(po => po.supplier_id)
+            .filter(id => id != null)
+    )
+];
+
+if (supplierIds.length > 0) {
+    const { data: suppliers, error: supplierError } =
+        await supabase
+            .from("suppliers")
+            .select("*")
+            .in("supplier_id", supplierIds);
+
+    if (supplierError) throw supplierError;
+
+    const supplierMap = new Map(
+        (suppliers || []).map(supplier => [
+            supplier.supplier_id,
+            supplier.supplier_name
+        ])
+    );
+
+    supplierPurchaseOrders = supplierPurchaseOrders.map(po => ({
+        ...po,
+        supplier_name:
+            supplierMap.get(po.supplier_id) ||
+            `Supplier #${po.supplier_id}`
+    }));
+}
+// Retrieve ordered item quantities for each purchase order
+const poIds = supplierPurchaseOrders.map(po => po.po_id);
+
+if (poIds.length > 0) {
+    const { data: orderItems, error: itemsError } =
+        await supabase
+            .from("purchase_order_items")
+            .select("po_id, quantity_ordered")
+            .in("po_id", poIds);
+
+    if (itemsError) throw itemsError;
+
+    const quantityMap = new Map();
+
+    (orderItems || []).forEach(item => {
+        const current = quantityMap.get(item.po_id) || 0;
+
+        quantityMap.set(
+            item.po_id,
+            current + Number(item.quantity_ordered || 0)
+        );
+    });
+
+    supplierPurchaseOrders = supplierPurchaseOrders.map(po => ({
+        ...po,
+        total_items: quantityMap.get(po.po_id) || 0
+    }));
+}
+        try {
+            await loadReceivingPendingInspections();
+        } catch (inspectionError) {
+            console.error("Unable to load inspection summary:", inspectionError);
+            const note = document.getElementById("receivingSummaryNote");
+            if (note) note.textContent = "Purchase orders loaded, but pending inspections could not be counted.";
+        }
+        renderReceivingSummary();
+        renderSupplierPurchaseOrders();
+
+        console.log(
+            "Supplier Purchase Orders:",
+            supplierPurchaseOrders
+        );
+
+    } catch (error) {
+        console.error(
+            "Unable to load supplier purchase orders:",
+            error
+        );
+
+        tableBody.innerHTML = `
+            <tr>
+                <td colspan="7" class="delivery-empty">
+                    Unable to load purchase orders.
+                </td>
+            </tr>
+        `;
+    }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    loadSupplierPurchaseOrders();
+});
+/* ==========================================
+   SUPPLIER RECEIVING TABLE RENDERING
+   ========================================== */
+
+function renderSupplierPurchaseOrders() {
+    const tableBody = document.getElementById(
+        "supplierReceivingTableBody"
+    );
+
+    const countLabel = document.getElementById(
+        "supplierReceivingCount"
+    );
+
+    const search = document.getElementById(
+        "supplierReceivingSearch"
+    )?.value.toLowerCase().trim() || "";
+
+    const status = document.getElementById(
+        "supplierReceivingStatusFilter"
+    )?.value || "";
+
+    if (!tableBody) return;
+
+    const filtered = supplierPurchaseOrders.filter(po => {
+        const matchesSearch =
+            String(po.po_number || "")
+                .toLowerCase()
+                .includes(search);
+
+        const matchesStatus =
+            !status || po.purchase_status === status;
+
+        const matchesPending = !receivingPendingOnly || receivingPendingPOIds.has(Number(po.po_id));
+        return matchesSearch && matchesStatus && matchesPending;
+    });
+
+    if (countLabel) {
+        countLabel.textContent =
+            `Showing ${filtered.length} of ${supplierPurchaseOrders.length} purchase orders`;
+    }
+
+    if (filtered.length === 0) {
+        tableBody.innerHTML = `
+            <tr>
+                <td colspan="7" class="delivery-empty">
+                    No purchase orders found.
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    tableBody.innerHTML = filtered.map(po => {
+        const date = po.purchase_date
+            ? new Date(`${po.purchase_date}T00:00:00`)
+                .toLocaleDateString("en-PH")
+            : "—";
+
+        const amount = Number(po.total_amount || 0)
+            .toLocaleString("en-PH", {
+                style: "currency",
+                currency: "PHP"
+            });
+
+        const statusText = po.purchase_status || "Unknown";
+
+        const statusClass = {
+            "Ordered": "delivery-status-released",
+            "Partially Received": "delivery-status-ready-for-release",
+            "Fully Received": "delivery-status-completed"
+        }[statusText] || "";
+
+        return `
+            <tr>
+                <td>PO-${po.po_id}</td>
+<td>${po.supplier_name || "—"}</td>
+                <td>${date}</td>
+                <td>${po.total_items ?? 0} units</td>
+                <td>${amount}</td>
+                <td>
+                    <span class="delivery-status ${statusClass}">
+                        ${statusText}
+                    </span>
+                </td>
+                <td>
+                    <button
+                        type="button"
+                        class="delivery-view-btn"
+                        data-receiving-po="${po.po_id}">
+                        View
+                    </button>
+                </td>
+            </tr>
+        `;
+    }).join("");
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    document.getElementById("supplierReceivingSearch")
+        ?.addEventListener("input", renderSupplierPurchaseOrders);
+
+    document.getElementById("supplierReceivingStatusFilter")
+        ?.addEventListener("change", () => {
+            receivingPendingOnly = false;
+            renderReceivingSummary();
+            renderSupplierPurchaseOrders();
+        });
+});
+/* ==========================================
+   SUPPLIER PURCHASE ORDER DETAILS
+   ========================================== */
+
+
+
+/* ==========================================
+   SUPPLIER PO DETAILS — PITAKE DESIGN
+   ========================================== */
+
+document.addEventListener("click", async event => {
+    const overlay = document.getElementById("supplierPODetailsOverlay");
+
+    if (event.target.closest("#closeSupplierPODetails")) {
+        if (overlay) overlay.hidden = true;
+        return;
+    }
+
+    const viewButton = event.target.closest("[data-receiving-po]");
+    if (!viewButton) return;
+
+    const poId = Number(viewButton.dataset.receivingPo);
+    const po = supplierPurchaseOrders.find(order => order.po_id === poId);
+
+    if (!po) return;
+
+    const title = document.getElementById("supplierPODetailsTitle");
+    const content = document.getElementById("supplierPODetailsContent");
+    const footer = document.getElementById("supplierPOFooter");
+
+    if (!overlay || !title || !content || !footer) return;
+
+    const money = value => Number(value || 0).toLocaleString(
+        "en-PH",
+        { style: "currency", currency: "PHP" }
+    );
+
+    // Escape text before inserting into HTML
+    const escapeHTML = value => String(value ?? "").replace(
+        /[&<>"']/g,
+        char => ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;"
+        })[char]
+    );
+
+    title.textContent = po.po_number;
+
+    const status = po.purchase_status || "Unknown";
+    const isComplete = status === "Fully Received";
+
+    const fields = [
+        ["Supplier", po.supplier_name || "—"],
+        ["Purchase Date", po.purchase_date || "—"],
+        ["Ordered Units", `${po.total_items ?? 0} units`],
+        ["Purchase Status", status]
+    ];
+
+    content.innerHTML = `
+        <div class="supplier-po-summary">
+            <div class="supplier-po-summary-top">
+                <span class="supplier-po-small-label">
+                    TOTAL PURCHASE AMOUNT
+                </span>
+                <span class="supplier-po-status ${isComplete ? "is-complete" : ""}">
+                    ${escapeHTML(status)}
+                </span>
+            </div>
+            <div class="supplier-po-amount">${money(po.total_amount)}</div>
+        </div>
+
+        <div class="supplier-po-info-grid">
+            ${fields.map(([label, value]) => `
+                <div>
+                    <span class="supplier-po-info-label">${escapeHTML(label)}</span>
+                    <div class="supplier-po-info-value">${escapeHTML(value)}</div>
+                </div>
+            `).join("")}
+        </div>
+
+        <div class="supplier-po-products">
+            <div class="supplier-po-section-heading">
+                <h4>Ordered Products</h4>
+                <p>Purchase order item details</p>
+            </div>
+            <div id="supplierPOProductList">
+                <p>Loading ordered products...</p>
+            </div>
+        </div>
+
+        <section class="supplier-po-products" aria-label="Receiving History">
+            <div class="supplier-po-section-heading">
+                <h4>Receiving History</h4>
+                <p>Recorded deliveries and quality inspection results</p>
+            </div>
+            <div id="supplierPOReceivingHistory" aria-live="polite">
+                <p>Loading receiving history...</p>
+            </div>
+        </section>
+    `;
+
+    footer.replaceChildren();
+
+    if (status === "Ordered" || status === "Partially Received") {
+        const receiveButton = document.createElement("button");
+        receiveButton.type = "button";
+        receiveButton.className = "supplier-po-primary-btn";
+        receiveButton.textContent = "Receive Items";
+        receiveButton.dataset.receivePo = String(po.po_id);
+        footer.appendChild(receiveButton);
+    } else {
+        const message = document.createElement("p");
+        message.textContent = "Fully received — view receiving history above.";
+        message.style.textAlign = "center";
+        message.style.color = "#987b70";
+        footer.appendChild(message);
+    }
+
+    // Open the drawer before checking for pending inspections.
+    // Otherwise the hidden-drawer guard below returns early.
+    overlay.hidden = false;
+
+    // Check whether this PO has a receipt awaiting inspection
+    try {
+        const { data: pendingReceipts, error: receiptError } =
+            await supabase
+                .from("goods_receipts")
+                .select("receipt_id, receipt_number")
+                .eq("po_id", poId)
+                .in("receiving_status", ["Inspecting", "Lacking"])
+                .eq("inspection_status", "Pending")
+                .order("receipt_id", { ascending: false });
+
+        if (receiptError) throw receiptError;
+
+        // Avoid updating the drawer if another PO was selected
+        if (overlay.hidden || title.textContent !== po.po_number) return;
+
+        if (pendingReceipts?.length) {
+            const inspectButton = document.createElement("button");
+
+            inspectButton.type = "button";
+            inspectButton.className = "supplier-po-primary-btn";
+            inspectButton.textContent =
+                `Inspect Goods (${pendingReceipts.length})`;
+
+            inspectButton.dataset.inspectReceipt =
+                String(pendingReceipts[0].receipt_id);
+
+            footer.appendChild(inspectButton);
+        }
+
+    } catch (error) {
+        console.error("Unable to load pending inspections:", error);
+    }
+
+    // Read-only history: no inventory or purchase order records are changed.
+    const historyContainer = document.getElementById("supplierPOReceivingHistory");
+    if (historyContainer) {
+        try {
+            const { data: receipts, error: historyError } = await supabase
+                .from("goods_receipts")
+                .select("receipt_id, receipt_number, received_date, receiving_status, inspection_status, remarks")
+                .eq("po_id", poId)
+                .order("receipt_id", { ascending: false });
+            if (historyError) throw historyError;
+            if (overlay.hidden || title.textContent !== po.po_number) return;
+
+            const receiptIds = (receipts || []).map(r => r.receipt_id);
+            let historyItems = [];
+            if (receiptIds.length) {
+                const { data, error } = await supabase
+                    .from("goods_receipt_items")
+                    .select(`receipt_id, quantity_received, quantity_accepted, quantity_rejected,
+                        condition, rejection_reason,
+                        purchase_order_items (quantity_ordered, items (item_name))`)
+                    .in("receipt_id", receiptIds);
+                if (error) throw error;
+                historyItems = data || [];
+            }
+            if (overlay.hidden || title.textContent !== po.po_number) return;
+            historyContainer.replaceChildren();
+            if (!receipts?.length) {
+                const empty = document.createElement("p");
+                empty.textContent = "No goods receipts recorded yet.";
+                historyContainer.appendChild(empty);
+            }
+            for (const receipt of receipts || []) {
+                const card = document.createElement("article");
+                card.className = "supplier-receiving-history-card";
+                const heading = document.createElement("div");
+                heading.className = "supplier-receiving-history-heading";
+                const receiptName = document.createElement("strong");
+                receiptName.textContent = receipt.receipt_number || `Receipt #${receipt.receipt_id}`;
+                const state = document.createElement("span");
+                state.textContent = `Inspection: ${receipt.inspection_status || "Pending"}`;
+                heading.append(receiptName, state);
+                const meta = document.createElement("p");
+                const date = receipt.received_date ? new Date(receipt.received_date).toLocaleString("en-PH") : "Date unavailable";
+                meta.textContent = `${date} · Receiving: ${receipt.receiving_status || "—"}`;
+                card.append(heading, meta);
+                for (const item of historyItems.filter(i => Number(i.receipt_id) === Number(receipt.receipt_id))) {
+                    const received = Number(item.quantity_received || 0);
+                    const accepted = Number(item.quantity_accepted || 0);
+                    const rejected = Number(item.quantity_rejected || 0);
+                    const detail = document.createElement("p");
+                    detail.className = "supplier-receiving-history-item";
+                    detail.textContent = `${item.purchase_order_items?.items?.item_name || "Product"}: Received ${received} · Accepted ${accepted} · Rejected ${rejected}`;
+                    card.appendChild(detail);
+                    if (item.rejection_reason) {
+                        const reason = document.createElement("p");
+                        reason.textContent = `Rejection reason: ${item.rejection_reason}`;
+                        card.appendChild(reason);
+                    }
+                }
+                if (receipt.remarks) {
+                    const notes = document.createElement("p");
+                    notes.textContent = `Remarks: ${receipt.remarks}`;
+                    card.appendChild(notes);
+                }
+                historyContainer.appendChild(card);
+            }
+        } catch (error) {
+            console.error("Unable to load receiving history:", error);
+            if (!overlay.hidden && title.textContent === po.po_number) {
+                historyContainer.textContent = "Unable to load receiving history. Check the console or database permissions.";
+            }
+        }
+    }
+
+    const productList = document.getElementById("supplierPOProductList");
+
+    try {
+        const { data, error } = await supabase
+            .from("purchase_order_items")
+            .select(`
+                po_item_id,
+                quantity_ordered,
+                unit_cost,
+                subtotal,
+                items (item_name)
+            `)
+            .eq("po_id", poId);
+
+        if (error) throw error;
+
+        // Prevent older requests from overwriting a newly selected PO
+        if (overlay.hidden || title.textContent !== po.po_number) return;
+
+        productList.replaceChildren();
+
+        if (!data?.length) {
+            productList.textContent = "No ordered products found.";
+            return;
+        }
+
+        data.forEach(item => {
+            const card = document.createElement("div");
+            card.className = "supplier-po-product-card";
+
+            const info = document.createElement("div");
+            const name = document.createElement("div");
+            const meta = document.createElement("div");
+            const total = document.createElement("div");
+
+            name.className = "supplier-po-product-name";
+            name.textContent = item.items?.item_name || "Unknown Product";
+
+            meta.className = "supplier-po-product-meta";
+            meta.textContent =
+                `Quantity: ${item.quantity_ordered} · Unit cost: ${money(item.unit_cost)}`;
+
+            total.className = "supplier-po-product-total";
+            total.textContent = money(item.subtotal);
+
+            info.append(name, meta);
+            card.append(info, total);
+            productList.appendChild(card);
+        });
+
+    } catch (error) {
+        console.error("Unable to load PO products:", error);
+        productList.textContent = "Unable to load ordered products.";
+    }
+});
+/* ==========================================
+   GOODS RECEIPT FORM
+   ========================================== */
+
+let selectedReceivingPO = null;
+async function loadGoodsReceiptItems(poId) {
+    const container = document.getElementById("goodsReceiptItemRows");
+    if (!container) {
+        console.error("Missing #goodsReceiptItemRows in delivery.html");
+        return;
+    }
+
+    container.textContent = "Loading products and outstanding quantities...";
+    const submitButton = document.getElementById("submitGoodsReceipt");
+    if (submitButton) submitButton.disabled = true;
+
+    try {
+        const { data: poItems, error: poError } = await supabase
+            .from("purchase_order_items")
+            .select("po_item_id, item_id, quantity_ordered, items(item_name)")
+            .eq("po_id", poId)
+            .order("po_item_id");
+        if (poError) throw poError;
+        if (!poItems?.length) {
+            container.textContent = "No products found for this purchase order.";
+            return;
+        }
+
+        // Completed receipts count only accepted stock. Pending receipts
+        // reserve their delivered quantities until inspection is finalized.
+        const { data: receipts, error: receiptError } = await supabase
+            .from("goods_receipts")
+            .select("receipt_id, inspection_status")
+            .eq("po_id", poId);
+        if (receiptError) throw receiptError;
+
+        const receiptById = new Map((receipts || []).map(receipt => [
+            Number(receipt.receipt_id), receipt
+        ]));
+        const committedByPoItem = new Map();
+        const receiptIds = [...receiptById.keys()];
+        if (receiptIds.length) {
+            const { data: receiptItems, error: itemError } = await supabase
+                .from("goods_receipt_items")
+                .select("receipt_id, po_item_id, quantity_received, quantity_accepted")
+                .in("receipt_id", receiptIds);
+            if (itemError) throw itemError;
+            for (const row of receiptItems || []) {
+                const receipt = receiptById.get(Number(row.receipt_id));
+                if (!receipt) continue;
+                const committed = receipt.inspection_status === "Completed"
+                    ? Number(row.quantity_accepted || 0)
+                    : Number(row.quantity_received || 0);
+                const key = Number(row.po_item_id);
+                committedByPoItem.set(key, (committedByPoItem.get(key) || 0) + committed);
+            }
+        }
+
+        container.replaceChildren();
+        for (const item of poItems) {
+            const ordered = Number(item.quantity_ordered);
+            const committed = committedByPoItem.get(Number(item.po_item_id)) || 0;
+            const remaining = Math.max(0, ordered - committed);
+
+            const card = document.createElement("div");
+            card.className = "receiving-item-card";
+            card.dataset.poItemId = String(item.po_item_id);
+
+            const title = document.createElement("h4");
+            title.textContent = item.items?.item_name || "Unknown Product";
+            const description = document.createElement("p");
+            description.textContent = `Ordered: ${ordered} | Previously accepted / awaiting inspection: ${committed} | Remaining: ${remaining}`;
+
+            const receivedLabel = document.createElement("label");
+            receivedLabel.textContent = "Quantity Received";
+            const receivedInput = document.createElement("input");
+            receivedInput.type = "number";
+            receivedInput.min = "0";
+            receivedInput.max = String(remaining);
+            receivedInput.step = "1";
+            receivedInput.value = "0";
+            receivedInput.disabled = remaining === 0;
+            receivedInput.className = "receiving-item-quantity";
+            receivedLabel.appendChild(receivedInput);
+
+            // Show the outstanding quantity as a message, not an input field.
+            const lackingMessage = document.createElement("p");
+            lackingMessage.className = "receiving-item-lacking";
+            lackingMessage.setAttribute("aria-live", "polite");
+
+            const updateLacking = () => {
+                const value = receivedInput.value.trim();
+                const received = Number(value);
+                if (value === "" || !Number.isSafeInteger(received) ||
+                    received < 0 || received > remaining) {
+                    lackingMessage.textContent = `Enter a whole number from 0 to ${remaining}.`;
+                    receivedInput.setCustomValidity(`Enter a quantity from 0 to ${remaining}`);
+                    return;
+                }
+
+                const lacking = Math.max(0, remaining - received);
+                lackingMessage.textContent = lacking > 0
+                    ? `Lacking Quantity: ${lacking} unit${lacking === 1 ? "" : "s"}`
+                    : "Lacking Quantity: 0 units — Complete";
+                receivedInput.setCustomValidity("");
+            };
+
+            receivedInput.addEventListener("input", updateLacking);
+            updateLacking();
+
+            card.append(title, description, receivedLabel, lackingMessage);
+            container.appendChild(card);
+        }
+    } catch (error) {
+        console.error("Unable to load receipt products:", error);
+        container.textContent = error.message || "Unable to load products.";
+    } finally {
+        if (submitButton) submitButton.disabled = false;
+    }
+}
+document.addEventListener("click", event => {
+    const receiveButton = event.target.closest("[data-receive-po]");
+
+    if (receiveButton) {
+        selectedReceivingPO = Number(receiveButton.dataset.receivePo);
+
+        const po = supplierPurchaseOrders.find(
+            order => order.po_id === selectedReceivingPO
+        );
+
+        if (!po) return;
+
+        document.getElementById("goodsReceiptPO").textContent =
+            `Purchase Order: ${po.po_number}`;
+
+        document.getElementById("goodsReceiptRemarks").value = "";
+
+        document.getElementById("goodsReceiptOverlay").hidden = false;
+
+loadGoodsReceiptItems(selectedReceivingPO);
+    }
+
+    if (
+        event.target.closest("#closeGoodsReceipt") ||
+        event.target.closest("#cancelGoodsReceipt")
+    ) {
+        document.getElementById("goodsReceiptOverlay").hidden = true;
+        selectedReceivingPO = null;
+    }
+});
+
+/* ==========================================
+   CREATE GOODS RECEIPT — SUPABASE
+   ========================================== */
+
+
+document.addEventListener("DOMContentLoaded", () => {
+    const form = document.getElementById("goodsReceiptForm");
+    const submitButton = document.getElementById("submitGoodsReceipt");
+    if (!form || !submitButton) return;
+
+    form.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (!selectedReceivingPO || submitButton.disabled) return;
+
+        const rows = [...document.querySelectorAll(
+            "#goodsReceiptItemRows .receiving-item-card"
+        )];
+        if (!rows.length) {
+            deliveryMessage("Products are still loading or none were found.");
+            return;
+        }
+
+        const items = [];
+        for (const row of rows) {
+            const input = row.querySelector(".receiving-item-quantity");
+            const value = input?.value.trim();
+            const quantity = Number(value);
+            if (value === "" || !Number.isSafeInteger(quantity) ||
+                quantity < 0 || quantity > Number(input.max)) {
+                deliveryMessage("Enter a valid quantity for each product.");
+                input?.focus();
+                return;
+            }
+            if (quantity > 0) {
+                items.push({
+                    po_item_id: Number(row.dataset.poItemId),
+                    quantity_received: quantity
+                });
+            }
+        }
+        if (!items.length) {
+            deliveryMessage("Enter a quantity greater than zero for at least one product.");
+            return;
+        }
+
+        const remarks = document.getElementById("goodsReceiptRemarks")?.value.trim() || null;
+        const poId = selectedReceivingPO;
+        submitButton.disabled = true;
+        submitButton.textContent = "Creating Receipt...";
+        try {
+            const { data: receiptId, error } = await supabase.rpc(
+                "create_multi_item_goods_receipt",
+                
+                { p_po_id: poId, p_items: items, p_remarks: remarks }
+            );
+            if (error) throw error;
+            if (!receiptId) throw new Error("Receipt was not created.");
+
+            // Set the receipt status to Lacking when ordered units remain missing.
+            const { data: receivingStatus, error: statusError } = await supabase.rpc(
+                "update_goods_receipt_lacking_status",
+                { p_receipt_id: receiptId }
+            );
+            if (statusError) {
+                // Receipt creation already succeeded: do not retry creating it.
+                throw new Error(`Receipt ${receiptId} was created, but its status could not be updated: ${statusError.message}`);
+            }
+            console.log("Receiving status:", receivingStatus);
+            document.getElementById("goodsReceiptOverlay").hidden = true;
+            document.getElementById("supplierPODetailsOverlay").hidden = true;
+            selectedReceivingPO = null;
+            await loadSupplierPurchaseOrders();
+            deliveryMessage(`Goods receipt GR-${String(receiptId).padStart(6, "0")} created. Inspect the goods before stock is added.`);
+        } catch (error) {
+            console.error("Goods receipt creation failed:", error);
+            deliveryMessage(error.message || "Unable to create goods receipt.");
+        } finally {
+            submitButton.disabled = false;
+            submitButton.textContent = "Create Goods Receipt";
+        }
+    });
+});
+
+
+/* ==========================================
+   GOODS INSPECTION MODAL CONTROLS
+   ========================================== */
+
+let selectedInspectionReceipt = null;
+
+const inspectionOverlay =
+    document.getElementById("goodsInspectionOverlay");
+
+const inspectionForm =
+    document.getElementById("goodsInspectionForm");
+
+function closeGoodsInspectionModal() {
+    if (!inspectionOverlay) return;
+
+    inspectionOverlay.hidden = true;
+    selectedInspectionReceipt = null;
+    inspectionForm?.reset();
+}
+
+document.getElementById("closeGoodsInspection")
+    ?.addEventListener("click", closeGoodsInspectionModal);
+
+document.getElementById("cancelGoodsInspection")
+    ?.addEventListener("click", closeGoodsInspectionModal);
+
+inspectionOverlay?.addEventListener("click", (event) => {
+    if (event.target === inspectionOverlay) {
+        closeGoodsInspectionModal();
+    }
+});
+
+function openGoodsInspectionModal(receipt) {
+    if (!inspectionOverlay || !inspectionForm) return;
+    selectedInspectionReceipt = receipt;
+    inspectionForm.reset();
+    document.getElementById("goodsInspectionReceipt").textContent = receipt.receipt_number;
+    const container = document.getElementById("goodsInspectionItemRows");
+    if (!container) {
+        deliveryMessage("Missing goodsInspectionItemRows in delivery.html.");
+        return;
+    }
+    container.replaceChildren();
+
+    for (const item of receipt.items) {
+        const card = document.createElement("div");
+        card.className = "inspection-item-card";
+        card.dataset.receiptItemId = String(item.receipt_item_id);
+        const title = document.createElement("h4");
+        title.textContent = item.item_name;
+        const info = document.createElement("p");
+        const lacking = Math.max(0, item.quantity_ordered - item.quantity_received);
+        info.textContent = `Ordered: ${item.quantity_ordered} | Received: ${item.quantity_received} | Lacking: ${lacking}`;
+        if (lacking > 0) {
+            info.style.color = "#9b2635";
+            info.style.fontWeight = "600";
+        }
+        const fields = document.createElement("div");
+        fields.className = "inspection-item-fields";
+
+        const addField = (labelText, field) => {
+            const label = document.createElement("label");
+            label.textContent = labelText;
+            label.appendChild(field);
+            fields.appendChild(label);
+        };
+        const accepted = document.createElement("input");
+        accepted.type = "number";
+        accepted.className = "inspection-accepted";
+        accepted.min = "0";
+        accepted.max = String(item.quantity_received);
+        accepted.step = "1";
+        accepted.value = String(item.quantity_received);
+        accepted.required = true;
+        addField("Accepted Quantity", accepted);
+
+        const rejected = document.createElement("input");
+        rejected.type = "number";
+        rejected.className = "inspection-rejected";
+        rejected.min = "0";
+        rejected.max = String(item.quantity_received);
+        rejected.step = "1";
+        rejected.value = "0";
+        rejected.required = true;
+        addField("Rejected Quantity", rejected);
+
+        const condition = document.createElement("select");
+        condition.className = "inspection-condition";
+        for (const option of ["Good", "Damaged", "Defective", "Incomplete"]) {
+            condition.add(new Option(option, option));
+        }
+        addField("Condition", condition);
+
+        const reason = document.createElement("textarea");
+        reason.className = "inspection-reason";
+        reason.rows = 2;
+        addField("Rejection Reason (required if rejected)", reason);
+        card.append(title, info, fields);
+        container.appendChild(card);
+    }
+    inspectionOverlay.hidden = false;
+}
+
+/* ==========================================
+   OPEN GOODS INSPECTION FROM RECEIPT
+   ========================================== */
+
+document.addEventListener("click", async (event) => {
+    const inspectButton = event.target.closest(
+        "[data-inspect-receipt]"
+    );
+
+    if (!inspectButton) return;
+
+    const receiptId = Number(
+        inspectButton.dataset.inspectReceipt
+    );
+
+    if (!Number.isSafeInteger(receiptId) || receiptId <= 0) return;
+
+    inspectButton.disabled = true;
+    const originalText = inspectButton.textContent;
+    inspectButton.textContent = "Loading inspection...";
+
+    try {
+        // Retrieve the receipt and verify its status
+        const { data: receipt, error: receiptError } =
+            await supabase
+                .from("goods_receipts")
+                .select("receipt_id, receipt_number, receiving_status, inspection_status")
+                .eq("receipt_id", receiptId)
+                .single();
+
+        if (receiptError) throw receiptError;
+
+        if (receipt.inspection_status !== "Pending" ||
+            !["Inspecting", "Lacking"].includes(receipt.receiving_status)) {
+            throw new Error(
+                "This goods receipt is no longer awaiting inspection."
+            );
+        }
+
+        // Retrieve the received item and its product name
+        const { data: receiptItems, error: itemsError } =
+            await supabase
+                .from("goods_receipt_items")
+                .select(`
+                    receipt_item_id,
+                    quantity_received,
+                    purchase_order_items (
+                        quantity_ordered,
+                        items (item_name)
+                    )
+                `)
+                .eq("receipt_id", receiptId);
+
+        if (itemsError) throw itemsError;
+
+        if (!receiptItems?.length) {
+            throw new Error("No products found in this receipt.");
+        }
+
+        openGoodsInspectionModal({
+            receipt_id: receipt.receipt_id,
+            receipt_number: receipt.receipt_number,
+            items: receiptItems.map(item => ({
+                receipt_item_id: item.receipt_item_id,
+                quantity_received: Number(item.quantity_received),
+                quantity_ordered: Number(item.purchase_order_items?.quantity_ordered ?? 0),
+                item_name: item.purchase_order_items?.items?.item_name || "Unknown Product"
+            }))
+        });
+
+        // Hide the PO details drawer while inspecting
+        const drawer = document.getElementById(
+            "supplierPODetailsOverlay"
+        );
+
+        if (drawer) drawer.hidden = true;
+
+    } catch (error) {
+        console.error("Unable to open inspection:", error);
+
+        // Temporary error display until the branded message is added
+        const message = document.createElement("p");
+        message.textContent =
+            error.message || "Unable to load inspection.";
+
+        message.style.color = "#9b2635";
+        message.style.marginTop = "10px";
+
+        inspectButton.parentElement?.appendChild(message);
+
+    } finally {
+        inspectButton.disabled = false;
+        inspectButton.textContent = originalText;
+    }
+});
+
+/* ==========================================
+   FINALIZE GOODS INSPECTION
+   ========================================== */
+
+inspectionForm?.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!selectedInspectionReceipt) return;
+    const rows = [...document.querySelectorAll(
+        "#goodsInspectionItemRows .inspection-item-card"
+    )];
+    if (!rows.length) return;
+    const items = [];
+    for (const row of rows) {
+        const acceptedInput = row.querySelector(".inspection-accepted");
+        const rejectedInput = row.querySelector(".inspection-rejected");
+        const accepted = Number(acceptedInput.value);
+        const rejected = Number(rejectedInput.value);
+        const received = Number(acceptedInput.max);
+        const condition = row.querySelector(".inspection-condition").value;
+        const reason = row.querySelector(".inspection-reason").value.trim();
+        if (!Number.isSafeInteger(accepted) || !Number.isSafeInteger(rejected) ||
+            acceptedInput.value.trim() === "" || rejectedInput.value.trim() === "" ||
+            accepted < 0 || rejected < 0 || accepted + rejected !== received) {
+            deliveryMessage("Accepted and rejected quantities must total the received quantity for every product.");
+            return;
+        }
+        if (rejected > 0 && !reason) {
+            deliveryMessage("Enter a rejection reason for every rejected product.");
+            return;
+        }
+        items.push({
+            receipt_item_id: Number(row.dataset.receiptItemId),
+            accepted, rejected, condition,
+            rejection_reason: reason || null
+        });
+    }
+
+    const submitButton = document.getElementById("submitGoodsInspection");
+    if (submitButton.disabled) return;
+    submitButton.disabled = true;
+    submitButton.textContent = "Finalizing...";
+    try {
+        const { error } = await supabase.rpc(
+            "finalize_multi_item_goods_inspection",
+            { p_receipt_id: selectedInspectionReceipt.receipt_id, p_items: items }
+        );
+        if (error) throw error;
+        closeGoodsInspectionModal();
+        await loadSupplierPurchaseOrders();
+        await loadSupplierReturns();
+        deliveryMessage("Inspection finalized. Accepted quantities were added to inventory. Incomplete deliveries remain marked Lacking.");
+    } catch (error) {
+        console.error("Unable to finalize inspection:", error);
+        deliveryMessage(error.message || "Unable to finalize inspection.");
+    } finally {
+        submitButton.disabled = false;
+        submitButton.textContent = "Finalize Inspection";
+    }
+});
+
+
+/* ==========================================
+   SUPPLIER DELIVERY REPORTS — READ ONLY
+   ========================================== */
+let reportExportRows = [];
+let reportLoading = false;
+const reportNode = id => document.getElementById(id);
+const reportNumber = value => Number(value || 0);
+const reportText = value => String(value ?? "");
+
+async function fetchReportPages(table, columns, configure = q => q) {
+    const result = [];
+    for (let offset = 0; ; offset += 1000) {
+        const { data, error } = await configure(supabase.from(table).select(columns))
+            .range(offset, offset + 999);
+        if (error) throw error;
+        result.push(...(data || []));
+        if (!data || data.length < 1000) break;
+    }
+    return result;
+}
+
+async function loadDeliveryReports() {
+    if (reportLoading) return;
+    reportLoading = true;
+    const message = reportNode("reportMessage");
+    const refresh = reportNode("reportRefresh");
+    if (refresh) refresh.disabled = true;
+    if (message) message.textContent = "Loading delivery reports...";
+    try {
+        const from = reportNode("reportFrom")?.value || "";
+        const to = reportNode("reportTo")?.value || "";
+        const supplierFilter = reportNode("reportSupplier")?.value || "";
+        if (from && to && from > to) throw new Error("From date must be on or before To date.");
+        const [orders, suppliers] = await Promise.all([
+            fetchReportPages("purchase_orders", "po_id, po_number, supplier_id, approval_status", q => q.eq("approval_status", "Approved")),
+            fetchReportPages("suppliers", "supplier_id, supplier_name")
+        ]);
+        const supplierMap = new Map(suppliers.map(s => [String(s.supplier_id), s.supplier_name]));
+        const supplierSelect = reportNode("reportSupplier");
+        if (supplierSelect) {
+            const selected = supplierSelect.value;
+            supplierSelect.replaceChildren(new Option("All suppliers", ""));
+            suppliers.slice().sort((a,b) => reportText(a.supplier_name).localeCompare(reportText(b.supplier_name)))
+                .forEach(s => supplierSelect.add(new Option(s.supplier_name, s.supplier_id)));
+            supplierSelect.value = selected;
+        }
+        const eligible = orders.filter(o => !supplierFilter || String(o.supplier_id) === supplierFilter);
+        const orderMap = new Map(eligible.map(o => [String(o.po_id), o]));
+        const poIds = eligible.map(o => o.po_id);
+        let orderItems = [], receipts = [], receiptItems = [];
+        if (poIds.length) {
+            // Fetch all order lines, even outside the report date range, for accurate outstanding balances.
+            orderItems = await fetchReportPages("purchase_order_items", "po_item_id, po_id, quantity_ordered, item_id", q => q.in("po_id", poIds));
+            receipts = await fetchReportPages("goods_receipts", "receipt_id, receipt_number, po_id, received_date, inspection_status", q => q.in("po_id", poIds));
+            if (receipts.length) {
+                receiptItems = await fetchReportPages("goods_receipt_items", "receipt_id, po_item_id, quantity_received, quantity_accepted, quantity_rejected", q => q.in("receipt_id", receipts.map(r => r.receipt_id)));
+            }
+        }
+        const itemMap = new Map(orderItems.map(i => [String(i.po_item_id), i]));
+        const receiptMap = new Map(receipts.map(r => [String(r.receipt_id), r]));
+        const itemIds = [...new Set(orderItems.map(i => i.item_id).filter(x => x != null))];
+        const products = itemIds.length ? await fetchReportPages("items", "item_id, item_name", q => q.in("item_id", itemIds)) : [];
+        const productMap = new Map(products.map(i => [String(i.item_id), i.item_name]));
+        const acceptedByPOItem = new Map();
+        for (const item of receiptItems) {
+            const receipt = receiptMap.get(String(item.receipt_id));
+            if (receipt?.inspection_status === "Completed") {
+                const key = String(item.po_item_id);
+                acceptedByPOItem.set(key, (acceptedByPOItem.get(key) || 0) + reportNumber(item.quantity_accepted));
+            }
+        }
+        const outstanding = orderItems.reduce((total, item) => total + Math.max(0,
+            reportNumber(item.quantity_ordered) - (acceptedByPOItem.get(String(item.po_item_id)) || 0)), 0);
+        const rows = receiptItems.flatMap(line => {
+            const receipt = receiptMap.get(String(line.receipt_id));
+            const poItem = itemMap.get(String(line.po_item_id));
+            const po = receipt && orderMap.get(String(receipt.po_id));
+            if (!receipt || !po || !poItem) return [];
+            const date = reportText(receipt.received_date).slice(0, 10);
+            if (from && date < from || to && date > to) return [];
+            const completed = receipt.inspection_status === "Completed";
+            return [{
+                receipt: receipt.receipt_number || `Receipt #${receipt.receipt_id}`,
+                date, po: po.po_number || `PO #${po.po_id}`,
+                supplier: supplierMap.get(String(po.supplier_id)) || `Supplier #${po.supplier_id}`,
+                product: productMap.get(String(poItem.item_id)) || `Item #${poItem.item_id}`,
+                received: reportNumber(line.quantity_received),
+                accepted: completed ? reportNumber(line.quantity_accepted) : 0,
+                rejected: completed ? reportNumber(line.quantity_rejected) : 0,
+                inspection: receipt.inspection_status || "Pending"
+            }];
+        }).sort((a,b) => b.date.localeCompare(a.date) || a.po.localeCompare(b.po));
+        reportExportRows = rows;
+        const set = (id, value) => { if (reportNode(id)) reportNode(id).textContent = value.toLocaleString(); };
+        set("reportReceived", rows.reduce((n,r) => n+r.received,0));
+        set("reportAccepted", rows.reduce((n,r) => n+r.accepted,0));
+        set("reportRejected", rows.reduce((n,r) => n+r.rejected,0));
+        set("reportOutstanding", outstanding);
+        const body = reportNode("reportRows");
+        if (body) {
+            body.replaceChildren();
+            if (!rows.length) {
+                const tr = body.insertRow(); const td = tr.insertCell();
+                td.colSpan = 9; td.textContent = "No delivery records match these filters.";
+            }
+            for (const row of rows) {
+                const tr = body.insertRow();
+                [row.receipt,row.date,row.po,row.supplier,row.product,row.received,row.accepted,row.rejected,row.inspection]
+                    .forEach(value => { const td = tr.insertCell(); td.textContent = reportText(value); });
+            }
+        }
+        if (message) message.textContent = `Showing ${rows.length} receipt item record${rows.length === 1 ? "" : "s"}.`;
+    } catch (error) {
+        console.error("Delivery reports error:", error);
+        reportExportRows = [];
+        if (message) message.textContent = `Unable to load report: ${error.message || error}`;
+    } finally {
+        reportLoading = false;
+        if (refresh) refresh.disabled = false;
+    }
+}
+
+function exportSupplierReportCSV() {
+    const fields = ["receipt","date","po","supplier","product","received","accepted","rejected","inspection"];
+    const escapeCSV = value => '"' + reportText(value).replace(/"/g, '""') + '"';
+    const csv = [fields.map(escapeCSV).join(","), ...reportExportRows.map(row => fields.map(key => escapeCSV(row[key])).join(","))].join("\r\n");
+    const url = URL.createObjectURL(new Blob(["\uFEFF", csv], {type:"text/csv;charset=utf-8"}));
+    const anchor = document.createElement("a");
+    anchor.href = url; anchor.download = "PITAKE_supplier_delivery_report.csv";
+    document.body.append(anchor); anchor.click(); anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+document.addEventListener("DOMContentLoaded", () => {
+    reportNode("reportRefresh")?.addEventListener("click", loadDeliveryReports);
+    reportNode("reportCSV")?.addEventListener("click", exportSupplierReportCSV);
+    reportNode("reportPrint")?.addEventListener("click", () => window.print());
+});
+
+
+/* ==========================================
+   SUPPLIER RETURNS — rejected goods only
+   ========================================== */
+const srEl = id => document.getElementById(id);
+let srRejected = [];
+let srReturns = [];
+let srBusy = false;
+let srLoadToken = 0;
+const srEsc = v => String(v ?? "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function loadSupplierReturns() {
+    const msg = srEl("supplierReturnsMessage");
+    if (msg) msg.textContent = "Loading supplier returns...";
+    try {
+        const {data, error} = await supabase.from("supplier_returns")
+            .select("return_id, return_number, receipt_item_id, quantity_returned, reason, status, remarks, created_at, goods_receipt_items (receipt_id, purchase_order_items (items (item_name)))")
+            .order("return_id", {ascending:false});
+        if (error) throw error;
+        srReturns = data || [];
+        renderSupplierReturns();
+        if (msg) msg.textContent = `${srReturns.length} supplier return record(s).`;
+    } catch(e) {
+        console.error("Supplier returns:",e);
+        if (msg) msg.textContent = `Unable to load returns: ${e.message}. Run the supplied SQL first.`;
+    }
+}
+function renderSupplierReturns() {
+    const filter = srEl("supplierReturnStatusFilter")?.value || "";
+    const rows = srEl("supplierReturnsRows");
+    if (!rows) return;
+    for (const [id, status] of [["returnPending","Pending"],["returnReturned","Returned"],["returnAwaiting","Awaiting Replacement"],["returnCompleted","Completed"]]) {
+        if (srEl(id)) srEl(id).textContent = srReturns.filter(r=>r.status===status).length;
+    }
+    const visible = srReturns.filter(r=>!filter || r.status===filter);
+    rows.replaceChildren();
+    if (!visible.length) { const tr=document.createElement('tr'); const td=document.createElement('td'); td.colSpan=7;td.textContent='No supplier returns found.';tr.append(td);rows.append(tr);return; }
+    for (const r of visible) {
+        const tr=document.createElement('tr');
+        const item = r.goods_receipt_items;
+        const values=[r.return_number, item?.receipt_id ?? '—', item?.purchase_order_items?.items?.item_name ?? '—',r.quantity_returned,r.reason,r.status];
+        for (const v of values) { const td=document.createElement('td');td.textContent=String(v ?? '—');tr.append(td); }
+        const action=document.createElement('td');
+        const next = {'Pending':'Returned','Returned':'Awaiting Replacement','Awaiting Replacement':'Completed'}[r.status];
+        if(next && canManageSupplierReturns){const btn=document.createElement('button');btn.type='button';btn.className='delivery-secondary-btn';btn.textContent=`Mark ${next}`;
+          btn.addEventListener('click',async()=>{
+            if(!await deliveryConfirm(`Change ${r.return_number} from ${r.status} to ${next}? This tracks return progress only; it does not receive replacement stock.`))return;
+            btn.disabled=true;
+            const {error}=await supabase.rpc('advance_supplier_return',{p_return_id:r.return_id,p_next_status:next});
+            if(error){deliveryMessage(error.message);btn.disabled=false;}else await loadSupplierReturns();
+          });action.append(btn);
+        }else action.textContent=next?'View only':'Closed';
+        tr.append(action);rows.append(tr);
+    }
+}
+async function openSupplierReturnForm() {
+    const modal=srEl('supplierReturnModal');
+    const msg=srEl('returnFormMessage');
+    if(!canManageSupplierReturns || srBusy)return;
+    const token = ++srLoadToken;
+    srRejected=[];
+    srEl('supplierReturnForm').reset();
+    srEl('returnRejectedItem').replaceChildren(new Option('Loading rejected items…',''));
+    srEl('submitSupplierReturn').disabled=true;
+    updateSupplierReturnQuantity();
+    modal.hidden=false;
+    msg.textContent='Loading eligible rejected items...';
+    try {
+        const [data, existing] = await Promise.all([
+          fetchReportPages('goods_receipt_items', 'receipt_item_id, receipt_id, quantity_rejected, purchase_order_items (items (item_name)), goods_receipts!inner (inspection_status, receipt_number)', q=>q.gt('quantity_rejected',0).eq('goods_receipts.inspection_status','Completed').order('receipt_item_id')),
+          fetchReportPages('supplier_returns','receipt_item_id,quantity_returned',q=>q.order('return_id'))
+        ]);
+        if(token !== srLoadToken)return;
+        const totals=new Map();
+        for(const r of existing||[])totals.set(String(r.receipt_item_id),(totals.get(String(r.receipt_item_id))||0)+Number(r.quantity_returned));
+        srRejected=(data||[]).map(r=>({...r, available:Math.max(0,Number(r.quantity_rejected)- (totals.get(String(r.receipt_item_id))||0))})).filter(r=>r.available>0);
+        const sel=srEl('returnRejectedItem');sel.replaceChildren();
+        if(!srRejected.length)sel.add(new Option('No eligible rejected items',''));
+        for(const r of srRejected)sel.add(new Option(`${r.goods_receipts?.receipt_number || `Receipt ${r.receipt_id}`} — ${r.purchase_order_items?.items?.item_name || 'Product'} (${r.available} available)`,String(r.receipt_item_id)));
+        updateSupplierReturnQuantity();
+        msg.textContent=srRejected.length?'':'No rejected units available. Complete a supplier inspection with rejected goods first.';
+        srEl('submitSupplierReturn').disabled=!srRejected.length;
+    }catch(e){if(token !== srLoadToken)return;msg.textContent=`Unable to load rejected items: ${e.message}`;srEl('submitSupplierReturn').disabled=true;}
+}
+function updateSupplierReturnQuantity(){
+ const r=srRejected.find(x=>String(x.receipt_item_id)===srEl('returnRejectedItem')?.value);
+ const input=srEl('returnQuantity');
+ if(input){input.max=r?.available||0;input.value=r?String(r.available):'';input.disabled=!r;}
+ srEl('returnRejectedItem').disabled=!srRejected.length;
+ srEl('returnReason').disabled=!r;
+ srEl('returnRemarks').disabled=!r;
+ srEl('submitSupplierReturn').disabled=!r;
+ if(srEl('returnAvailableInfo'))srEl('returnAvailableInfo').textContent=r?`Available to return: ${r.available} rejected unit(s).`:'';
+}
+document.addEventListener('DOMContentLoaded',()=>{
+ srEl('refreshSupplierReturns')?.addEventListener('click',loadSupplierReturns);
+ srEl('supplierReturnStatusFilter')?.addEventListener('change',renderSupplierReturns);
+ srEl('newSupplierReturn')?.addEventListener('click',openSupplierReturnForm);
+ srEl('returnRejectedItem')?.addEventListener('change',updateSupplierReturnQuantity);
+ const close=()=>{if(srBusy)return; ++srLoadToken; srEl('supplierReturnModal').hidden=true;};
+ srEl('closeSupplierReturn')?.addEventListener('click',close);
+ srEl('cancelSupplierReturn')?.addEventListener('click',close);
+ srEl('supplierReturnForm')?.addEventListener('submit',async ev=>{
+  ev.preventDefault();
+  if(!canManageSupplierReturns || srBusy)return;
+  const selected=srRejected.find(x=>String(x.receipt_item_id)===srEl('returnRejectedItem').value);
+  const qty=Number(srEl('returnQuantity').value);
+  const msg=srEl('returnFormMessage');
+  if(!selected||!Number.isSafeInteger(qty)||qty<1||qty>selected.available){msg.textContent='Enter a valid quantity within the available rejected amount.';return;}
+  const btn=srEl('submitSupplierReturn');srBusy=true;btn.disabled=true;srEl('cancelSupplierReturn').disabled=true;srEl('closeSupplierReturn').disabled=true;
+  try{
+   const {error}=await supabase.rpc('create_supplier_return',{p_receipt_item_id:selected.receipt_item_id,p_quantity:qty,p_reason:srEl('returnReason').value,p_remarks:srEl('returnRemarks').value.trim()||null});
+   if(error)throw error;
+   srBusy=false;close();srEl('supplierReturnForm').reset();await loadSupplierReturns();deliveryMessage('Supplier return created successfully.');
+  }catch(e){msg.textContent=`Unable to create return: ${e.message}`;}finally{srBusy=false;btn.disabled=srEl('supplierReturnModal').hidden;srEl('cancelSupplierReturn').disabled=false;srEl('closeSupplierReturn').disabled=false;}
+ });
+});
+
+// Shared themed dialogs for Delivery. Native dialog provides focus containment.
+let deliveryDialogQueue = Promise.resolve();
+function showDeliveryDialog(message, confirmation = false) {
+  const task = () => new Promise(resolve => {
+    const dialog = document.getElementById('pitakeDeliveryMessage');
+    const cancel = document.getElementById('pitakeMessageCancel');
+    document.getElementById('pitakeMessageTitle').textContent = confirmation ? 'Confirm action' : 'Delivery notification';
+    document.getElementById('pitakeMessageText').textContent = String(message);
+    cancel.hidden = !confirmation;
+    document.getElementById('pitakeMessageOK').textContent = confirmation ? 'Confirm' : 'OK';
+    dialog.returnValue = '';
+    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok'), {once:true});
+    dialog.showModal();
+  });
+  const result = deliveryDialogQueue.then(task);
+  deliveryDialogQueue = result.catch(console.error);
+  return result;
+}
+function deliveryMessage(message) { return showDeliveryDialog(message); }
+function deliveryConfirm(message) { return showDeliveryDialog(message, true); }
