@@ -868,3 +868,18 @@
 #closeSupplierModal { border:0;background:transparent;color:#8B746A;font-size:28px;cursor:pointer; }
 #supplierFormMessage { color:#9A4747;font-size:13px; }
 #saveSupplierBtn:disabled { opacity:.6;cursor:wait; }
+
+/* Supplier catalog */
+.supplier-catalog { margin-top:20px; padding:16px; border:1px solid #eadbcc; border-radius:12px; background:#f8efe3; }
+.supplier-catalog h3 { margin:0 0 8px; color:#602d3c; }
+.supplier-catalog p { font-size:12px; color:#765c52; margin:8px 0; }
+#supplierItemSearch { width:100%; padding:10px; border:1px solid #d8c4b7; border-radius:8px; background:#fffdf8; }
+#supplierItemChoices { max-height:190px; overflow:auto; }
+.supplier-choice { display:flex; align-items:center; gap:10px; padding:9px; border-bottom:1px solid #eadbcc; font-size:13px; }
+.supplier-choice input { accent-color:#602d3c; }
+.supplier-item-chip { padding:5px 0; min-width:150px; }
+
+/* Eligible supplier feedback */
+.po-supplier-hint { font-size:12px; line-height:1.5; color:#765C52; margin:0; }
+#purchaseForm button:disabled { opacity:.55; cursor:not-allowed; }
+#purchaseSupplier:disabled { opacity:1; background:#f8efe3; }

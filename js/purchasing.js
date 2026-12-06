@@ -686,20 +686,7 @@ function populateSuppliers() {
         });
     }
 
-    if (supplierSelect) {
-        supplierSelect.innerHTML =
-            '<option value="">Select a supplier</option>';
 
-        activeSuppliers.forEach((supplier) => {
-            const option =
-                document.createElement("option");
-
-            option.value = supplier.supplier_id;
-            option.textContent = supplier.supplier_name;
-
-            supplierSelect.appendChild(option);
-        });
-    }
 }
 
 /* ==========================================
@@ -1259,10 +1246,56 @@ function closeViewModal() {
    CREATE PURCHASE ORDER FORM
 ========================================== */
 
+let supplierLookupVersion = 0;
+let eligibleSuppliers = [];
+let supplierLookupReady = false;
+function syncPOSupplierButton() {
+    const button = $("purchaseForm").querySelector('button[type="submit"]');
+    button.disabled = isSubmittingPurchase || !supplierLookupReady || !eligibleSuppliers.some(s => String(s.supplier_id) === $("purchaseSupplier").value);
+}
+async function fetchEligibleSuppliers(entry) {
+    const {data,error} = await supabase.rpc("get_eligible_requisition_suppliers", {p_requisition_item_id: entry.requisition_item_id});
+    if (error) throw error;
+    return data ?? [];
+}
+async function loadPOSuppliers(entry, previous = "") {
+    const version = ++supplierLookupVersion;
+    const select = $("purchaseSupplier");
+    supplierLookupReady = false;
+    eligibleSuppliers = [];
+    select.disabled = true;
+    select.replaceChildren(new Option("Checking eligible suppliers...", ""));
+    setText("purchaseSupplierHint", "Matching inventory item to active suppliers...");
+    syncPOSupplierButton();
+    try {
+        const rows = await fetchEligibleSuppliers(entry);
+        if (version !== supplierLookupVersion) return;
+        eligibleSuppliers = rows;
+        select.replaceChildren(new Option(rows.length ? "Select an eligible supplier" : "No eligible supplier", ""));
+        for (const s of rows) select.add(new Option(s.supplier_name + (s.is_assigned ? " (Assigned)" : s.is_preferred ? " (Preferred)" : ""), String(s.supplier_id)));
+        const auto = rows.find(s => s.is_auto_selected);
+        select.value = rows.some(s => String(s.supplier_id) === previous) ? previous : auto ? String(auto.supplier_id) : "";
+        select.disabled = rows.length <= 1;
+        supplierLookupReady = true;
+        setText("purchaseSupplierHint", !rows.length ? "No active supplier provides this item or matches the assigned supplier. Update the supplier catalog before purchasing." : rows[0].is_assigned ? "Requisition-assigned supplier selected." : rows.length === 1 ? "Only eligible supplier selected automatically." : auto ? "Preferred supplier selected. You may choose another eligible supplier." : "Choose one of the eligible suppliers.");
+    } catch (error) {
+        if (version !== supplierLookupVersion) return;
+        select.replaceChildren(new Option("Supplier lookup unavailable", ""));
+        setText("purchaseSupplierHint", "Unable to check suppliers. Close and reopen the form. " + error.message);
+    } finally { if (version === supplierLookupVersion) syncPOSupplierButton(); }
+}
+
 function resetPurchaseForm() {
     const form = $("purchaseForm");
 
     form?.reset();
+    ++supplierLookupVersion;
+    eligibleSuppliers = [];
+    supplierLookupReady = false;
+    $("purchaseSupplier").replaceChildren(new Option("Select an eligible supplier", ""));
+    $("purchaseSupplier").disabled = true;
+    setText("purchaseSupplierHint", "");
+    syncPOSupplierButton();
 
     selectedRequisition = null;
     selectedRequisitionItem = null;
@@ -1396,22 +1429,7 @@ function openPOFromRequisition(button) {
 
     modal.hidden = false;
 
-    console.log(
-        "Purchase Order form prepared:",
-        {
-            requisition_id:
-                requisition.requisition_id,
-
-            requisition_item_id:
-                entry.requisition_item_id,
-
-            item_id:
-                entry.item_id,
-
-            remaining_shortage:
-                shortage
-        }
-    );
+    void loadPOSuppliers(entry);
 }
 
 /* ==========================================
@@ -1583,9 +1601,11 @@ async function submitPurchaseOrder(event) {
         return;
     }
 
-    const supplierName =
-        supplierSelect.selectedOptions[0]?.textContent ??
-        "N/A";
+    if (!supplierLookupReady || !eligibleSuppliers.some(s => String(s.supplier_id) === String(supplierId))) {
+        showOrderedMessage("Supplier unavailable", "Select an eligible supplier before continuing.");
+        return;
+    }
+    const supplierName = eligibleSuppliers.find(s => String(s.supplier_id) === String(supplierId)).supplier_name;
 
     const total = quantity * unitCost;
 
@@ -1624,6 +1644,20 @@ try { confirmed = await showPOConfirmation({
     }
 
     try {
+        const fresh = await fetchEligibleSuppliers(selectedRequisitionItem);
+        if (!fresh.some(s => String(s.supplier_id) === String(supplierId))) {
+            await loadPOSuppliers(selectedRequisitionItem);
+            throw new Error("Supplier eligibility changed. Review the updated supplier selection.");
+        }
+        const entryId = String(selectedRequisitionItem.requisition_item_id);
+        await loadPurchaseRequests();
+        const request = purchaseRequestRecords.find(r => r.requisition_items.some(e => String(e.requisition_item_id) === entryId));
+        const entry = request?.requisition_items.find(e => String(e.requisition_item_id) === entryId);
+        if (!request || request.status !== "Approved" || requestQuantities(entry).invalid || quantity > remainingShortage(entry)) {
+            $("purchaseModal").hidden = true;
+            resetPurchaseForm();
+            throw new Error("Requisition availability changed. Reopen the purchase request and review its remaining shortage.");
+        }
         const {
             data,
             error
@@ -1708,7 +1742,7 @@ try { confirmed = await showPOConfirmation({
         isSubmittingPurchase = false;
 
         if (submitButton) {
-            submitButton.disabled = false;
+            syncPOSupplierButton();
             submitButton.textContent =
                 "Create Purchase Order";
         }
@@ -1849,6 +1883,7 @@ document.addEventListener(
             }
         );
 
+        $("purchaseSupplier").addEventListener("change", syncPOSupplierButton);
         /* Purchase Order form submission */
 
         $("purchaseForm")?.addEventListener(
@@ -1971,30 +2006,50 @@ $("markAsOrderedBtn")?.addEventListener(
 let editingSupplierId = null;
 let savingSupplier = false;
 const supplierFields = ["supplier_name", "contact_person", "contact_number", "email", "address", "status"];
+let supplierCatalog = [];
+let catalogItems = [];
+let selectedSupplierItems = new Set();
+let catalogReady = false;
+function suppliedItems(s) {
+    return supplierCatalog.filter(x => String(x.supplier_id) === String(s.supplier_id) && x.is_active);
+}
+function catalogName(id) {
+    return catalogItems.find(x => String(x.item_id) === String(id))?.item_name ?? `Item #${id}`;
+}
 function renderSuppliers() {
     const search = $("supplierSearch").value.trim().toLowerCase();
     const status = $("supplierStatusFilter").value;
-    const rows = suppliers.filter(s => (!status || s.status === status) && [s.supplier_id, ...supplierFields.map(k => s[k])].join(" ").toLowerCase().includes(search));
-    $("suppliersBody").innerHTML = rows.length ? rows.map(s => `<tr><td>${escapeHTML(s.supplier_id)}</td>${supplierFields.slice(0,-1).map(k => `<td>${escapeHTML(s[k] ?? "—")}</td>`).join("")}<td><span class="po-status po-status-${s.status === "Active" ? "approved" : "cancelled"}">${escapeHTML(s.status)}</span></td><td>${allowed("supplier.manage") ? `<button type="button" class="view-order-btn edit-supplier" data-permission="supplier.manage" data-id="${escapeHTML(s.supplier_id)}">Edit</button>` : "—"}</td></tr>`).join("") : '<tr><td colspan="8" class="empty-message">No matching suppliers found.</td></tr>';
+    const rows = suppliers.filter(s => (!status || s.status === status) && [s.supplier_id, ...supplierFields.map(k => s[k]), ...suppliedItems(s).map(x => catalogName(x.item_id))].join(" ").toLowerCase().includes(search));
+    $("suppliersBody").innerHTML = rows.length ? rows.map(s => `<tr><td>${escapeHTML(s.supplier_id)}</td>${supplierFields.slice(0,-1).map(k => `<td>${escapeHTML(s[k] ?? "—")}</td>`).join("")}<td>${suppliedItems(s).map(x => `<div class="supplier-item-chip">${escapeHTML(catalogName(x.item_id))}${x.is_preferred ? ' · Preferred' : allowed("supplier.manage") && s.status === "Active" && catalogItems.some(i => String(i.item_id) === String(x.item_id) && i.is_active) ? ` <button type="button" class="view-order-btn prefer-supplier" data-supplier="${escapeHTML(s.supplier_id)}" data-item="${escapeHTML(x.item_id)}">Set preferred</button>` : ''}</div>`).join("") || "No supplied items"}</td><td><span class="po-status po-status-${s.status === "Active" ? "approved" : "cancelled"}">${escapeHTML(s.status)}</span></td><td>${allowed("supplier.manage") ? `<button type="button" class="view-order-btn edit-supplier" data-id="${escapeHTML(s.supplier_id)}">Edit</button>` : "—"}</td></tr>`).join("") : '<tr><td colspan="9" class="empty-message">No matching suppliers found.</td></tr>';
     setText("supplierCount", `Showing ${rows.length} of ${suppliers.length} suppliers`);
 }
 async function refreshSuppliers() {
-    const {data,error} = await supabase.from("suppliers").select("*").order("supplier_name");
-    if (error) throw error;
-    suppliers = data ?? [];
+    catalogReady = false;
+    const results = await Promise.all([supabase.from("suppliers").select("*").order("supplier_name"), supabase.from("supplier_items").select("supplier_id,item_id,is_active,is_preferred"), supabase.from("items").select("item_id,item_name,is_active").order("item_name")]);
+    for (const r of results) if (r.error) throw r.error;
+    [suppliers,supplierCatalog,catalogItems] = results.map(r => r.data ?? []);
+    catalogReady = true;
     const filter = $("supplierFilter").value;
     populateSuppliers();
     $("supplierFilter").value = filter;
     renderSuppliers();
     renderPurchaseOrders();
 }
-function openSupplierForm(s = null) {
+function renderSupplierChoices() {
+    const q = $("supplierItemSearch").value.trim().toLowerCase();
+    $("supplierItemChoices").innerHTML = catalogItems.filter(i => i.is_active && i.item_name.toLowerCase().includes(q)).map(i => `<label class="supplier-choice"><input type="checkbox" value="${escapeHTML(i.item_id)}" ${selectedSupplierItems.has(String(i.item_id)) ? 'checked' : ''}>${escapeHTML(i.item_name)}</label>`).join("") || '<p>No matching active items.</p>';
+    setText("supplierSelectedCount", `${selectedSupplierItems.size} selected`);
+}
+async function openSupplierForm(s = null) {
     if (savingSupplier || !requireAction("supplier.manage")) return;
+    if (!catalogReady) { showOrderedMessage("Catalog unavailable", "Reload the Suppliers tab before editing."); return; }
     editingSupplierId = s?.supplier_id ?? null;
     $("supplierForm").reset();
+    selectedSupplierItems = new Set(s ? suppliedItems(s).filter(x => catalogItems.some(i => String(i.item_id) === String(x.item_id) && i.is_active)).map(x => String(x.item_id)) : []);
     supplierFields.forEach(k => { $("supplier_" + k).value = s?.[k] ?? (k === "status" ? "Active" : ""); });
     setText("supplierModalTitle", s ? "Edit Supplier" : "Add Supplier");
-    setText("supplierFormMessage", "");
+    setText("supplierFormMessage", s && suppliedItems(s).length !== selectedSupplierItems.size ? "Inactive inventory items will be removed when saved." : "");
+    renderSupplierChoices();
     $("supplierModal").hidden = false;
     $("supplier_supplier_name").focus();
 }
@@ -2006,12 +2061,31 @@ function closeSupplierForm() {
 document.addEventListener("DOMContentLoaded", async () => {
     if (!await profileReady) return;
     $("suppliersTab").addEventListener("click", async () => {
-        try { await refreshSuppliers(); } catch (e) { $("suppliersBody").innerHTML = `<tr><td colspan="8" class="empty-message">${escapeHTML(e.message)}</td></tr>`; }
+        try { await refreshSuppliers(); } catch (e) { $("suppliersBody").innerHTML = `<tr><td colspan="9" class="empty-message">${escapeHTML(e.message)}</td></tr>`; }
+    });
+    $("supplierItemSearch").addEventListener("input", renderSupplierChoices);
+    $("supplierItemChoices").addEventListener("change", e => {
+        if (e.target.type !== "checkbox") return;
+        if (e.target.checked) selectedSupplierItems.add(e.target.value); else selectedSupplierItems.delete(e.target.value);
+        setText("supplierSelectedCount", `${selectedSupplierItems.size} selected`);
     });
     $("supplierSearch").addEventListener("input", renderSuppliers);
     $("supplierStatusFilter").addEventListener("change", renderSuppliers);
     $("addSupplierBtn").addEventListener("click", () => openSupplierForm());
-    $("suppliersBody").addEventListener("click", e => {
+    $("suppliersBody").addEventListener("click", async e => {
+        const pref = e.target.closest(".prefer-supplier");
+        if (pref) {
+            if (savingSupplier || !catalogReady || !requireAction("supplier.manage")) return;
+            savingSupplier = true;
+            pref.disabled = true;
+            try {
+                const {error} = await supabase.rpc("set_preferred_supplier", {p_item_id: pref.dataset.item, p_supplier_id: pref.dataset.supplier});
+                if (error) throw error;
+                await refreshSuppliers();
+            } catch (err) { showOrderedMessage("Supplier preference", err.message); }
+            finally { savingSupplier = false; pref.disabled = false; }
+            return;
+        }
         const b = e.target.closest(".edit-supplier");
         if (b) { const s = suppliers.find(s => String(s.supplier_id) === b.dataset.id); if (s) openSupplierForm(s); }
     });
@@ -2024,14 +2098,17 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (savingSupplier || !requireAction("supplier.manage")) return;
         const payload = Object.fromEntries(supplierFields.map(k => [k, $("supplier_" + k).value.trim()]));
         if (supplierFields.some(k => !payload[k])) { setText("supplierFormMessage", "Please complete all fields."); return; }
+        if (!selectedSupplierItems.size) { setText("supplierFormMessage", "Select at least one supplied item."); return; }
         savingSupplier = true;
         $("saveSupplierBtn").disabled = true;
         setText("supplierFormMessage", "Saving...");
         try {
-            const query = editingSupplierId === null ? supabase.from("suppliers").insert(payload) : supabase.from("suppliers").update(payload).eq("supplier_id", editingSupplierId);
-            const {data,error} = await query.select("supplier_id").single();
+            const args = Object.fromEntries(Object.entries(payload).map(([k,v]) => ["p_" + k,v]));
+            args.p_item_ids = [...selectedSupplierItems];
+            if (editingSupplierId !== null) args.p_supplier_id = editingSupplierId;
+            const {data,error} = await supabase.rpc(editingSupplierId === null ? "create_supplier_with_items" : "update_supplier_with_items", args);
             if (error) throw error;
-            if (!data) throw new Error("No saved supplier was returned.");
+            if (data == null) throw new Error("No saved supplier was returned.");
             $("supplierModal").hidden = true;
             try { await refreshSuppliers(); } catch (e) { showOrderedMessage("Supplier saved", "Refresh the page to reload suppliers: " + e.message); return; }
             showOrderedMessage("Supplier saved", "Supplier information was saved successfully.");
