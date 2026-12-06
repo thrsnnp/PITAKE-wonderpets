@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>PITAKE — Delivery Management</title>
+    <title>PITAKE â€” Delivery Management</title>
 
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -198,7 +198,7 @@
             id="eventDeliveriesTab"
             role="tab"
             aria-selected="false">
-        Event Deliveries
+        Deliveries
     </button>
 
     <button type="button"
@@ -230,10 +230,10 @@
 
     <!-- LIVE SUPPLIER RECEIVING DASHBOARD -->
     <div class="receiving-summary-grid" id="receivingSummaryGrid" aria-label="Supplier receiving overview">
-        <button type="button" class="receiving-summary-card" data-summary-filter="all"><span class="receiving-summary-label">Total Purchase Orders</span><strong class="receiving-summary-value" id="receivingTotalPO">—</strong><span class="receiving-summary-hint">View all approved orders</span></button>
-        <button type="button" class="receiving-summary-card" data-summary-filter="Fully Received"><span class="receiving-summary-label">Fully Received</span><strong class="receiving-summary-value" id="receivingFullyReceived">—</strong><span class="receiving-summary-hint">Completed purchase orders</span></button>
-        <button type="button" class="receiving-summary-card" data-summary-filter="Partially Received"><span class="receiving-summary-label">Partially Received</span><strong class="receiving-summary-value" id="receivingPartiallyReceived">—</strong><span class="receiving-summary-hint">Orders with outstanding items</span></button>
-        <button type="button" class="receiving-summary-card" data-summary-filter="pending"><span class="receiving-summary-label">Pending Inspections</span><strong class="receiving-summary-value" id="receivingPendingInspections">—</strong><span class="receiving-summary-hint">Click to show orders needing inspection</span></button>
+        <button type="button" class="receiving-summary-card" data-summary-filter="all"><span class="receiving-summary-label">Total Purchase Orders</span><strong class="receiving-summary-value" id="receivingTotalPO">â€”</strong><span class="receiving-summary-hint">View all approved orders</span></button>
+        <button type="button" class="receiving-summary-card" data-summary-filter="Fully Received"><span class="receiving-summary-label">Fully Received</span><strong class="receiving-summary-value" id="receivingFullyReceived">â€”</strong><span class="receiving-summary-hint">Completed purchase orders</span></button>
+        <button type="button" class="receiving-summary-card" data-summary-filter="Partially Received"><span class="receiving-summary-label">Partially Received</span><strong class="receiving-summary-value" id="receivingPartiallyReceived">â€”</strong><span class="receiving-summary-hint">Orders with outstanding items</span></button>
+        <button type="button" class="receiving-summary-card" data-summary-filter="pending"><span class="receiving-summary-label">Pending Inspections</span><strong class="receiving-summary-value" id="receivingPendingInspections">â€”</strong><span class="receiving-summary-hint">Click to show orders needing inspection</span></button>
     </div>
     <p class="receiving-summary-note" id="receivingSummaryNote" role="status" aria-live="polite">Loading receiving overview...</p>
 
@@ -455,10 +455,10 @@
     </div>
     <p id="reportMessage" role="status" aria-live="polite">Select Supplier Reports to load records.</p>
     <div class="report-stats">
-      <article><span>Total Received</span><strong id="reportReceived">—</strong></article>
-      <article><span>Total Accepted</span><strong id="reportAccepted">—</strong></article>
-      <article><span>Total Rejected</span><strong id="reportRejected">—</strong></article>
-      <article><span>Outstanding (All Approved POs)</span><strong id="reportOutstanding">—</strong></article>
+      <article><span>Total Received</span><strong id="reportReceived">â€”</strong></article>
+      <article><span>Total Accepted</span><strong id="reportAccepted">â€”</strong></article>
+      <article><span>Total Rejected</span><strong id="reportRejected">â€”</strong></article>
+      <article><span>Outstanding (All Approved POs)</span><strong id="reportOutstanding">â€”</strong></article>
     </div>
     <p class="report-explanation">Date filters apply to goods receipt dates. Outstanding quantity is calculated from all approved purchase orders for the selected supplier, regardless of receipt date.</p>
     <div class="delivery-table-container"><table class="delivery-table">
@@ -480,10 +480,10 @@
   <h2 class="font-display">Supplier Returns</h2>
   <p>Track rejected goods, supplier returns, and verified replacements.</p>
   <div class="report-stats" id="returnStats">
-   <article><span>Pending</span><strong id="returnPending">—</strong></article>
-   <article><span>Returned</span><strong id="returnReturned">—</strong></article>
-   <article><span>Awaiting Replacement</span><strong id="returnAwaiting">—</strong></article>
-   <article><span>Completed</span><strong id="returnCompleted">—</strong></article>
+   <article><span>Pending</span><strong id="returnPending">â€”</strong></article>
+   <article><span>Returned</span><strong id="returnReturned">â€”</strong></article>
+   <article><span>Awaiting Replacement</span><strong id="returnAwaiting">â€”</strong></article>
+   <article><span>Completed</span><strong id="returnCompleted">â€”</strong></article>
   </div>
   <div class="report-filters">
    <button type="button" class="delivery-primary-btn" id="newSupplierReturn" hidden>+ Create Return</button>
@@ -530,7 +530,7 @@
    <p id="returnAvailableInfo" class="goods-receipt-note"></p>
    <div class="sr-field"><label for="returnQuantity">Quantity to return</label><input id="returnQuantity" type="number" min="1" step="1" required></div>
    <div class="sr-field"><label for="returnReason">Return reason</label><select id="returnReason" required><option value="Damaged">Damaged</option><option value="Defective">Defective</option><option value="Wrong Item">Wrong Item</option><option value="Other">Other</option></select></div>
-   <label for="returnRemarks">Remarks (optional)</label><textarea id="returnRemarks" rows="2" placeholder="Enter additional return details…"></textarea>
+   <label for="returnRemarks">Remarks (optional)</label><textarea id="returnRemarks" rows="2" placeholder="Enter additional return detailsâ€¦"></textarea>
    <p id="returnFormMessage" role="status" aria-live="polite"></p>
   </div><div class="goods-receipt-footer"><button type="button" id="cancelSupplierReturn">Cancel</button><button type="submit" id="submitSupplierReturn" disabled>Create Return</button></div></form>
  </div>
@@ -797,7 +797,7 @@
                     Prepare Items
                 </h2>
                 <p>
-                    Confirm event information for the approved requisition.
+                    Confirm preparation details for the approved requisition.
                 </p>
             </div>
 
@@ -811,45 +811,169 @@
         <form id="createDeliveryForm">
 
             <div class="delivery-modal-body">
-                <div class="delivery-form-grid">
+                <!-- PITAKE REPLENISHMENT FORM V1 -->
 
-                    <div class="delivery-form-group">
-                        <label for="deliveryEventName">Event Name</label>
-                        <input type="text"
-                               id="deliveryEventName"
-                               name="event"
-                               placeholder="Event or client name"
-                               required>
-                    </div>
+<div class="delivery-preparation-type">
 
-                    <div class="delivery-form-group">
-                        <label for="deliveryEventDate">Event Date</label>
-                        <input type="date"
-                               id="deliveryEventDate"
-                               name="date"
-                               required>
-                    </div>
+    <label class="delivery-type-label">
+        Preparation Type
+    </label>
 
-                    <div class="delivery-form-group delivery-full-width">
-                        <label for="deliveryVenue">Venue</label>
-                        <input type="text"
-                               id="deliveryVenue"
-                               name="venue"
-                               placeholder="Venue and room"
-                               required>
-                    </div>
+    <div class="delivery-type-options">
 
-                    <div class="delivery-form-group">
-                        <label for="deliveryClientName">Client Name</label>
-                        <input id="deliveryClientName" type="text" required>
-                    </div>
-                    <div class="delivery-form-group delivery-full-width">
-                        <label for="deliveryRemarks">Remarks (optional)</label>
-                        <textarea id="deliveryRemarks" rows="2"></textarea>
-                    </div>
-                </div>
+        <button type="button"
+                class="delivery-type-btn active"
+                id="selectEventType"
+                aria-pressed="true">
 
-                <div class="delivery-items-form">
+            <span class="delivery-type-title">
+                Event
+            </span>
+
+            <span class="delivery-type-description">
+                Client events and bookings
+            </span>
+
+        </button>
+
+        <button type="button"
+                class="delivery-type-btn"
+                id="selectReplenishmentType"
+                aria-pressed="false">
+
+            <span class="delivery-type-title">
+                Replenishment
+            </span>
+
+            <span class="delivery-type-description">
+                Internal supplies and stock
+            </span>
+
+        </button>
+
+    </div>
+
+    <input type="hidden"
+           id="deliveryPreparationType"
+           value="Event">
+
+</div>
+
+<!-- EVENT DETAILS -->
+
+<div class="delivery-form-grid"
+     id="deliveryEventFields">
+
+    <div class="delivery-form-group">
+        <label for="deliveryEventName">Event Name</label>
+
+        <input type="text"
+               id="deliveryEventName"
+               name="event"
+               placeholder="Event or client name"
+               required>
+    </div>
+
+    <div class="delivery-form-group">
+        <label for="deliveryEventDate">Event Date</label>
+
+        <input type="date"
+               id="deliveryEventDate"
+               name="date"
+               required>
+    </div>
+
+    <div class="delivery-form-group delivery-full-width">
+        <label for="deliveryVenue">Venue</label>
+
+        <input type="text"
+               id="deliveryVenue"
+               name="venue"
+               placeholder="Venue and room"
+               required>
+    </div>
+
+    <div class="delivery-form-group delivery-full-width">
+        <label for="deliveryClientName">Client Name</label>
+
+        <input type="text"
+               id="deliveryClientName"
+               placeholder="Enter client name"
+               required>
+    </div>
+
+</div>
+
+<!-- REPLENISHMENT DETAILS -->
+
+<div class="delivery-form-grid"
+     id="deliveryReplenishmentFields"
+     hidden>
+
+    <div class="delivery-form-group">
+        <label for="deliveryDepartment">
+            Requesting Department
+        </label>
+
+        <input type="text"
+               id="deliveryDepartment"
+               readonly
+               disabled>
+    </div>
+
+    <div class="delivery-form-group">
+        <label for="deliveryIssuanceDate">
+            Issuance Date
+        </label>
+
+        <input type="date"
+               id="deliveryIssuanceDate"
+               disabled>
+    </div>
+
+    <div class="delivery-form-group delivery-full-width">
+        <label for="deliveryRecipientName">
+            Recipient
+        </label>
+
+        <input type="text"
+               id="deliveryRecipientName"
+               placeholder="Person receiving the supplies"
+               disabled>
+    </div>
+
+    <div class="delivery-form-group delivery-full-width">
+        <label for="deliveryReplenishmentPurpose">
+            Purpose
+        </label>
+
+        <textarea id="deliveryReplenishmentPurpose"
+                  rows="2"
+                  placeholder="Purpose of replenishment"
+                  disabled></textarea>
+    </div>
+
+</div>
+
+<!-- SHARED REMARKS -->
+
+<div class="delivery-form-grid">
+
+    <div class="delivery-form-group delivery-full-width">
+
+        <label for="deliveryRemarks">
+            Remarks (optional)
+        </label>
+
+        <textarea id="deliveryRemarks"
+                  rows="2"
+                  placeholder="Additional remarks"></textarea>
+
+    </div>
+
+</div>
+
+<div class="delivery-items-form">
                     <h3>Approved Requisition</h3>
                     <p id="deliveryRequisitionNote" class="event-stock-warning" role="status"></p>
                     <div id="deliveryItemRows"></div>
@@ -915,15 +1039,15 @@
             <div class="delivery-detail-grid">
                 <div>
                     <span>REQUESTED BY</span>
-                    <strong id="detailRequester">—</strong>
+                    <strong id="detailRequester">â€”</strong>
                 </div>
                 <div>
                     <span>PREPARED BY</span>
-                    <strong id="detailPersonnel">—</strong>
+                    <strong id="detailPersonnel">â€”</strong>
                 </div>
                 <div>
                     <span>REQUISITION</span>
-                    <strong id="detailRequisition">—</strong>
+                    <strong id="detailRequisition">â€”</strong>
                 </div>
             </div>
 
@@ -1044,5 +1168,46 @@
 <script type="module" src="../js/delivery.js"></script>
 <script type="module" src="../js/sidebar.js"></script>
 
+<script>
+/* DELIVERY HEADER CLEANUP V1 */
+document.addEventListener("DOMContentLoaded", () => {
+    const header = document.querySelector(".top-header");
+
+    if (!header) return;
+
+    // Remove only the global header search, not page-level searches.
+    const searchInput = header.querySelector(
+        'input[placeholder*="Search everything"], ' +
+        'input[aria-label*="Search everything"]'
+    );
+
+    if (searchInput) {
+        let searchWrapper = searchInput;
+
+        while (
+            searchWrapper.parentElement &&
+            searchWrapper.parentElement !== header
+        ) {
+            searchWrapper = searchWrapper.parentElement;
+        }
+
+        if (searchWrapper.parentElement === header) {
+            searchWrapper.remove();
+        }
+    }
+
+    // Remove the global notification button and its dropdown.
+    document.getElementById("notif-btn")?.remove();
+    document.getElementById("notif-popover")?.remove();
+
+    // Keep the user profile aligned to the right.
+    const actions = header.querySelector(".header-actions");
+
+    if (actions) {
+        actions.style.marginLeft = "auto";
+    }
+});
+</script>
 </body>
 </html>
+

@@ -1,6 +1,6 @@
 
 /* ==========================================
-   PITAKE — DELIVERY MANAGEMENT
+   PITAKE â€” DELIVERY MANAGEMENT
    ========================================== */
 
 .delivery-page {
@@ -1468,7 +1468,7 @@
 /* Approved requisition queue */
 .delivery-status-ready-for-preparation {background:#e2eee5;color:#42634a;}
 
-/* Responsive supplier return dialog — scoped to Delivery */
+/* Responsive supplier return dialog â€” scoped to Delivery */
 #supplierReturnModal {padding:12px;}
 #supplierReturnModal .goods-receipt-modal {width:min(620px,100%);max-height:calc(100dvh - 24px);display:flex;flex-direction:column;overflow:hidden;}
 #supplierReturnModal .goods-receipt-header {padding:16px 20px;flex-shrink:0;}
@@ -2126,5 +2126,111 @@
     #deliveryReportsSection .delivery-status {
         print-color-adjust: exact;
         -webkit-print-color-adjust: exact;
+    }
+}
+
+
+/* ==========================================
+   PITAKE REPLENISHMENT FORM V1
+   ========================================== */
+
+.delivery-preparation-type {
+    margin-bottom: 22px;
+}
+
+.delivery-type-label {
+    display: block;
+    margin-bottom: 10px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.7px;
+    text-transform: uppercase;
+    color: #795e52;
+}
+
+.delivery-type-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.delivery-type-btn {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 6px;
+    min-height: 85px;
+    padding: 16px;
+    border: 1px solid #dfd0c0;
+    border-radius: 12px;
+    background: #fffaf4;
+    color: #5b2633;
+    text-align: left;
+    cursor: pointer;
+    transition:
+        background 0.2s ease,
+        border-color 0.2s ease,
+        box-shadow 0.2s ease;
+}
+
+.delivery-type-btn:hover:not(:disabled) {
+    border-color: #5b2633;
+    background: #f5e9e3;
+}
+
+.delivery-type-btn.active,
+.delivery-type-btn.active:hover {
+    background: #5b2633;
+    border-color: #5b2633;
+    color: #ffffff;
+    box-shadow: 0 3px 10px rgba(91, 38, 51, 0.12);
+}
+
+.delivery-type-title {
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.delivery-type-description {
+    font-size: 11px;
+    line-height: 1.5;
+    color: #89766b;
+}
+
+.delivery-type-btn.active .delivery-type-description {
+    color: #ead5d9;
+}
+
+.delivery-type-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.delivery-type-btn:focus-visible {
+    outline: 2px solid #9e6c79;
+    outline-offset: 3px;
+}
+
+#deliveryEventFields[hidden],
+#deliveryReplenishmentFields[hidden] {
+    display: none !important;
+}
+
+#deliveryEventFields,
+#deliveryReplenishmentFields {
+    margin-bottom: 16px;
+}
+
+#deliveryDepartment {
+    background: #f1e8dc;
+    color: #795e52;
+    cursor: default;
+}
+
+@media (max-width: 480px) {
+    .delivery-type-options {
+        grid-template-columns: 1fr;
     }
 }

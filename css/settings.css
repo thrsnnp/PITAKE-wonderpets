@@ -1,0 +1,380 @@
+
+/* ==========================================
+   PITAKE ERP - SETTINGS PAGE
+========================================== */
+
+.settings-content {
+    max-width: 1100px;
+    margin: 0 auto;
+}
+
+/* Header */
+
+.header-page-label {
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    color: #b07859;
+}
+
+.header-page-title {
+    margin-top: 3px;
+    font-family: "Playfair Display", serif;
+    font-size: 20px;
+    color: #5b2633;
+}
+
+.user-profile {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+/* Settings Sections */
+
+.settings-section {
+    margin-bottom: 24px;
+}
+
+.settings-section-heading {
+    margin-bottom: 12px;
+}
+
+.settings-section-heading h2 {
+    font-family: "Playfair Display", serif;
+    font-size: 20px;
+    font-weight: 600;
+    color: #5b2633;
+}
+
+.settings-section-heading p {
+    margin-top: 4px;
+    font-size: 12px;
+    color: #8d7971;
+}
+
+.settings-card {
+    padding: 24px;
+}
+
+/* Profile Information */
+
+.settings-profile-header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding-bottom: 22px;
+    border-bottom: 1px solid rgba(139, 94, 60, 0.12);
+}
+
+.settings-avatar {
+    display: grid;
+    width: 58px;
+    height: 58px;
+    flex-shrink: 0;
+    place-items: center;
+    border-radius: 50%;
+    border: 3px solid #fff9f0;
+    background: #e8a6b8;
+    box-shadow: 0 0 0 1px rgba(91, 38, 51, 0.15);
+    font-size: 17px;
+    font-weight: 700;
+    color: #5b2633;
+}
+
+.settings-profile-header h3 {
+    font-size: 17px;
+    font-weight: 700;
+    color: #513d40;
+}
+
+.settings-profile-header p {
+    margin-top: 4px;
+    font-size: 11px;
+    color: #8d7971;
+}
+
+.settings-details-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 22px 28px;
+    padding-top: 22px;
+}
+
+.settings-field {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.settings-field label {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #8b746a;
+}
+
+.settings-field > p {
+    min-height: 40px;
+    display: flex;
+    align-items: center;
+    border: 1px solid rgba(139, 94, 60, 0.13);
+    border-radius: 7px;
+    background: #fbf4eb;
+    padding: 10px 12px;
+    font-size: 12px;
+    color: #513d40;
+    overflow-wrap: anywhere;
+}
+
+/* Security */
+
+.security-heading {
+    padding-bottom: 20px;
+    border-bottom: 1px solid rgba(139, 94, 60, 0.12);
+}
+
+.security-heading h3 {
+    font-size: 16px;
+    font-weight: 700;
+    color: #513d40;
+}
+
+.security-heading p {
+    margin-top: 5px;
+    font-size: 11px;
+    color: #8d7971;
+}
+
+.password-form {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding-top: 20px;
+}
+
+.password-form .settings-field {
+    max-width: 520px;
+}
+
+.password-form input {
+    width: 100%;
+    min-height: 42px;
+    border: 1px solid rgba(139, 94, 60, 0.18);
+    border-radius: 7px;
+    outline: none;
+    background: #fffdf9;
+    padding: 10px 12px;
+    font-family: inherit;
+    font-size: 12px;
+    color: #3f3030;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.password-form input::placeholder {
+    color: #ad9a90;
+}
+
+.password-form input:focus {
+    border-color: #a8785c;
+    box-shadow: 0 0 0 3px rgba(139, 94, 60, 0.09);
+}
+
+.settings-form-actions {
+    display: flex;
+    justify-content: flex-start;
+    padding-top: 4px;
+}
+
+.settings-message {
+    max-width: 520px;
+    border-radius: 7px;
+    padding: 11px 13px;
+    font-size: 11px;
+    line-height: 1.5;
+}
+
+.settings-message.success {
+    border: 1px solid #c9dfcf;
+    background: #edf5ee;
+    color: #49705a;
+}
+
+.settings-message.error {
+    border: 1px solid #edcaca;
+    background: #fbefed;
+    color: #9a4747;
+}
+
+/* Responsive */
+
+@media (max-width: 900px) {
+    .settings-content {
+        padding-left: 24px;
+        padding-right: 24px;
+    }
+
+    .settings-details-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 600px) {
+    .top-header {
+        padding: 0 20px;
+    }
+
+    .main-wrapper {
+        margin-left: 0;
+    }
+
+    .settings-card {
+        padding: 18px;
+    }
+
+    .page-title {
+        font-size: 28px;
+    }
+}
+
+
+/* ==========================================
+   SETTINGS PAGE - UI REFINEMENTS
+========================================== */
+
+/* Top Header */
+
+.settings-top-header {
+    justify-content: flex-end;
+}
+
+/* Main Content */
+
+.settings-content {
+    padding-top: 34px;
+}
+
+/* Profile Card */
+
+.settings-card {
+    padding: 26px;
+}
+
+.settings-profile-header {
+    padding-bottom: 24px;
+}
+
+/* Profile Fields */
+
+.settings-details-grid {
+    gap: 24px 28px;
+}
+
+.settings-details-grid input {
+    appearance: none;
+    width: 100%;
+    height: 44px;
+    border: 1px solid rgba(139, 94, 60, 0.16);
+    border-radius: 8px;
+    background: #fbf4eb;
+    padding: 0 13px;
+    font-family: "DM Sans", sans-serif;
+    font-size: 13px;
+    color: #513d40;
+    outline: none;
+    transition: all 150ms ease;
+}
+
+.settings-details-grid input:read-only {
+    cursor: default;
+}
+
+.settings-details-grid input:not(:read-only) {
+    border-color: #b07859;
+    background: #fffdf9;
+}
+
+.settings-details-grid input:focus:not(:read-only) {
+    border-color: #8b5e3c;
+    box-shadow: 0 0 0 3px rgba(139, 94, 60, 0.10);
+}
+
+/* Action Buttons */
+
+#profileForm .settings-form-actions {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 10px;
+    margin-top: 24px;
+}
+
+#profileForm .filter-btn,
+#profileForm .primary-btn {
+    min-height: 40px;
+    justify-content: center;
+    padding: 10px 18px;
+    font-size: 11px;
+    border-radius: 7px;
+}
+
+#profileForm .filter-btn:hover {
+    background: #f5e9dc;
+    border-color: rgba(139, 94, 60, 0.3);
+}
+
+#profileForm .primary-btn:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+}
+
+/* Section Spacing */
+
+.settings-section {
+    margin-bottom: 30px;
+}
+
+.settings-section-heading h2 {
+    font-size: 22px;
+}
+
+.settings-section-heading p {
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+/* Responsive */
+
+@media (max-width: 600px) {
+    .settings-content {
+        padding: 24px 16px;
+    }
+
+    .settings-top-header {
+        padding: 0 16px;
+    }
+
+    .settings-card {
+        padding: 18px;
+    }
+
+    #profileForm .settings-form-actions {
+        justify-content: stretch;
+        flex-wrap: wrap;
+    }
+}
+
+.settings-top-header {
+    justify-content: space-between;
+}
+
+.settings-header-title {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.settings-header-title .header-page-title {
+    margin-top: 0;
+}

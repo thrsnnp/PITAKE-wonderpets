@@ -2010,3 +2010,146 @@
     color: #927d74;
     margin-top: 14px;
 }
+
+/* ========================================
+   NON-ADMIN INVENTORY LAYOUT V2
+======================================== */
+
+.inventory-read-only #inventoryNormalPanel {
+    width: 100%;
+    min-width: 0;
+}
+
+/* Balanced toolbar */
+
+.inventory-read-only .inv-toolbar {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 18px 20px;
+}
+
+.inventory-read-only .inv-toolbar .inv-search-box {
+    width: 360px;
+    max-width: 100%;
+}
+
+.inventory-read-only .inv-filters {
+    margin-left: 0;
+    flex-wrap: wrap;
+}
+
+.inventory-read-only .inv-search-input,
+.inventory-read-only .inv-select {
+    font-size: 12px;
+}
+
+/* Remove unnecessary minimum table width */
+
+.inventory-read-only #generalInventoryTable .inv-table,
+.inventory-read-only #equipmentInventoryTable .inv-table,
+.inventory-read-only #costumeInventoryTable .inv-table {
+    width: 100%;
+    min-width: 0;
+    table-layout: auto;
+}
+
+/* Reset admin-specific column widths */
+
+.inventory-read-only .inv-table th[class*="w-"] {
+    width: auto !important;
+}
+
+.inventory-read-only .inv-table th {
+    padding: 14px 12px;
+    font-size: 9px;
+    letter-spacing: 0.04em;
+}
+
+.inventory-read-only .inv-table td {
+    padding: 15px 12px;
+    font-size: 11px;
+}
+
+.inventory-read-only .inv-table th:first-child,
+.inventory-read-only .inv-table td:first-child {
+    padding-left: 20px;
+}
+
+/* Balanced column distribution */
+
+.inventory-read-only .inv-table .w-id {
+    width: 7% !important;
+}
+
+.inventory-read-only .inv-table .w-name {
+    width: 22% !important;
+}
+
+.inventory-read-only .inv-table .w-status {
+    width: 13% !important;
+}
+
+.inventory-read-only .inv-table .w-view {
+    width: 7% !important;
+    text-align: center;
+}
+
+.inventory-read-only .item-title {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.inventory-read-only .item-id-cell {
+    gap: 0;
+}
+
+/* Visible Action heading */
+
+.inventory-read-only .inv-table th.w-view .sr-only {
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+    clip: auto !important;
+    clip-path: none !important;
+    white-space: normal !important;
+}
+
+/* Read-only View Item button */
+
+.inventory-read-only .cell-view .view-item-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border: 1px solid rgba(139, 94, 60, 0.25);
+    border-radius: 7px;
+    background: rgba(255, 255, 255, 0.5);
+    color: #592331;
+    cursor: pointer;
+    opacity: 1;
+}
+
+.inventory-read-only .cell-view .view-item-btn:hover {
+    background: #f3e3e5;
+    border-color: #592331;
+    color: #592331;
+}
+
+/* Keep smaller screens usable */
+
+@media (max-width: 1100px) {
+    .inventory-read-only #generalInventoryTable .inv-table,
+    .inventory-read-only #costumeInventoryTable .inv-table {
+        min-width: 850px;
+    }
+
+    .inventory-read-only #equipmentInventoryTable .inv-table {
+        min-width: 650px;
+    }
+}
+

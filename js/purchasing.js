@@ -1,5 +1,21 @@
 
 import { supabase } from "./supabaseClient.js";
+import { protectPage, hasPermission, applyPermissions } from "./permissions.js";
+let purchasingProfile = null;
+const allowed = permission => hasPermission(purchasingProfile, permission);
+const profileReady = protectPage("purchasing").then(profile => {
+    purchasingProfile = profile;
+    if (profile) {
+        applyPermissions(profile);
+        document.querySelector("main.main-content")?.style.removeProperty("visibility");
+    }
+    return profile;
+}).catch(error => { console.error("Purchasing access verification failed", error); return null; });
+function requireAction(permission) {
+    if (allowed(permission)) return true;
+    showOrderedMessage("Access denied", "You do not have permission to perform this action.");
+    return false;
+}
 
 /* ==========================================
    PITAKE ERP - PURCHASING MANAGEMENT
@@ -74,228 +90,93 @@ function setText(id, value) {
     }
 }
 
-function remainingShortage(entry) {
-    const shortage = Number(
-        entry?.shortage_quantity ?? 0
-    );
-
-    const allocated = Number(
-        allocatedByRequisitionItem.get(
-            String(entry?.requisition_item_id)
-        ) ?? 0
-    );
-
-    return Math.max(0, shortage - allocated);
+let reservationByItem = new Map();
+let requestsReady = false;
+function requestQuantities(entry) {
+    const key = String(entry?.requisition_item_id);
+    const a = allocatedByRequisitionItem.get(key) ?? {allocated:0, fulfilled:0, invalid:false};
+    const r = reservationByItem.get(key) ?? {reserved:0, invalid:false};
+    const approved = Number(entry?.approved_quantity);
+    const available = Number(entry?.available_quantity);
+    const shortage = Number(entry?.shortage_quantity);
+    const outstanding = a.allocated - a.fulfilled;
+    const remaining = shortage - outstanding;
+    const invalid = !requestsReady || !entry || entry.requires_reconciliation !== false ||
+        [entry?.approved_quantity,entry?.available_quantity,entry?.shortage_quantity].some(v => v == null) ||
+        ![approved,available,shortage,r.reserved,a.allocated,a.fulfilled].every(v => Number.isSafeInteger(v) && v >= 0) ||
+        approved <= 0 || approved !== available + shortage || available !== r.reserved ||
+        outstanding < 0 || remaining < 0 || a.invalid || r.invalid;
+    return {approved, reserved:r.reserved, shortage, allocated:a.allocated, fulfilled:a.fulfilled, outstanding, remaining, invalid};
 }
-
-/* ==========================================
-   PURCHASE REQUEST STATUS
-========================================== */
-
-
+function remainingShortage(entry) { return requestQuantities(entry).remaining; }
 function getRequestItemStatus(request, entry) {
-    if (request.status === "Fulfilled") {
-        return "Fulfilled";
-    }
-
-    if (request.status !== "Approved") {
-        return "Not Active";
-    }
-
-    const shortage = Number(
-        entry?.shortage_quantity ?? 0
-    );
-
-    const remaining = remainingShortage(entry);
-
-    const allocated = Math.max(
-        0,
-        shortage - remaining
-    );
-
-    if (shortage <= 0) {
-        return "No Shortage";
-    }
-
-    if (allocated <= 0) {
-        return "Needs Purchasing";
-    }
-
-    if (remaining > 0) {
-        return "Partially Ordered";
-    }
-
-    return "Fully Ordered";
+    if (request.status === "Fulfilled") return "Fulfilled";
+    if (request.status !== "Approved") return "Not Active";
+    const q = requestQuantities(entry);
+    if (q.invalid) return "Needs Verification";
+    if (q.shortage === 0) return "No Shortage";
+    if (q.outstanding === 0) return "Needs Purchasing";
+    return q.remaining === 0 ? "Fully Allocated" : "Partially Allocated";
 }
-
 
 /* ==========================================
    RENDER PURCHASE REQUESTS
 ========================================== */
 
-function renderPurchaseRequests() {
-    const tableBody = $("purchaseRequestsBody");
-    const count = $("purchaseRequestCount");
-
-    if (!tableBody) return;
-
-    const search = (
-        $("purchaseRequestSearch")?.value ?? ""
-    ).trim().toLowerCase();
-
-    const selectedStatus =
-        $("purchaseRequestStatusFilter")?.value ?? "";
-
-    const rows = [];
-
-    purchaseRequestRecords.forEach((request) => {
-        const entries = request.requisition_items?.length
-            ? request.requisition_items
-            : [null];
-
-        entries.forEach((entry) => {
-            const status = getRequestItemStatus(
-                request,
-                entry
-            );
-
-            const searchable = [
-                request.requisition_number,
-                request.purpose,
-                entry?.item_name
-            ].join(" ").toLowerCase();
-
-            if (!searchable.includes(search)) {
-                return;
-            }
-
-            if (
-                selectedStatus &&
-                status !== selectedStatus
-            ) {
-                return;
-            }
-
-            rows.push({
-                request,
-                entry,
-                status
-            });
-        });
-    });
-
-    if (!rows.length) {
-        tableBody.innerHTML = `
-            <tr>
-                <td colspan="8" class="empty-message">
-                    No matching purchase requests found.
-                </td>
-            </tr>
-        `;
-    } else {
-        tableBody.innerHTML = rows.map((row) => {
-            const { request, entry, status } = row;
-
-            const shortage = remainingShortage(entry);
-
-            const needsPurchasing =
-                request.status === "Approved" &&
-                shortage > 0 &&
-                Boolean(entry?.requisition_item_id);
-
-            
-const statusClass = {
-    "Needs Purchasing": "pending",
-    "Partially Ordered": "pending",
-    "Fully Ordered": "approved",
-    "No Shortage": "approved",
-    "Fulfilled": "fully-received",
-    "Not Active": "pending"
-}[status] ?? "pending";
-
-
-            return `
-                <tr>
-                    <td>
-                        <strong>
-                            ${escapeHTML(
-                                request.requisition_number
-                            )}
-                        </strong>
-                    </td>
-
-                    <td>
-                        ${escapeHTML(
-                            formatDate(request.request_date)
-                        )}
-                    </td>
-
-                    <td>
-                        ${escapeHTML(
-                            entry?.item_name ?? "No item"
-                        )}
-                    </td>
-
-                    <td>
-                        ${escapeHTML(
-                            entry?.requested_quantity ?? 0
-                        )}
-                    </td>
-
-                    <td>
-                        ${escapeHTML(shortage)}
-                    </td>
-
-                    <td>
-                        ${escapeHTML(
-                            request.purpose ?? "N/A"
-                        )}
-                    </td>
-
-                    <td>
-                        <span class="po-status po-status-${statusClass}">
-                            ${escapeHTML(status)}
-                        </span>
-                    </td>
-
-                   <td>
-    ${needsPurchasing ? `
-        <button
-            type="button"
-            class="view-order-btn create-po-from-request"
-            data-requisition-id="${escapeHTML(
-                request.requisition_id
-            )}"
-            data-requisition-item-id="${escapeHTML(
-                entry?.requisition_item_id ?? ""
-            )}"
-        >
-            Create PO
-        </button>
-    ` : "—"}
-</td>
-                </tr>
-            `;
-        }).join("");
-    }
-
-    if (count) {
-        count.textContent =
-            `Showing ${rows.length} requisition item(s)`;
-    }
+let viewedRequestId = null;
+function requestSummary(request) {
+    const entries = request.requisition_items ?? [];
+    const statuses = entries.map(e => getRequestItemStatus(request,e));
+    const status = request.status === "Fulfilled" ? "Fulfilled" : !entries.length || statuses.includes("Needs Verification") ? "Needs Verification" : statuses.includes("Needs Purchasing") ? "Needs Purchasing" : statuses.includes("Partially Allocated") ? "Partially Allocated" : statuses.includes("Fully Allocated") ? "Fully Allocated" : "No Shortage";
+    return {entries,status,shortages:entries.filter(e => request.status === "Approved" && Number(e.shortage_quantity)>0).length};
 }
+function requestBadge(status) {
+    const cls = status === "Needs Verification" ? "cancelled" : ["No Shortage","Fully Allocated","Fulfilled"].includes(status) ? "approved" : "pending";
+    return `<span class="po-status po-status-${cls}">${escapeHTML(status)}</span>`;
+}
+function renderPurchaseRequests() {
+    const search = ($("purchaseRequestSearch").value ?? "").trim().toLowerCase();
+    const filter = $("purchaseRequestStatusFilter").value;
+    const rows = purchaseRequestRecords.filter(r => {
+        const s = requestSummary(r);
+        return (!filter || s.status === filter || s.entries.some(e => getRequestItemStatus(r,e) === filter)) && [r.requisition_number,r.purpose,...s.entries.map(e=>e.item_name)].join(" ").toLowerCase().includes(search);
+    });
+    $("purchaseRequestsBody").innerHTML = rows.map(r => {
+        const s = requestSummary(r);
+        return `<tr><td>${escapeHTML(r.requisition_number)}</td><td>${escapeHTML(formatDate(r.request_date))}</td><td>${escapeHTML(r.purpose ?? "—")}</td><td>${s.entries.length}</td><td>${s.shortages}</td><td>${requestBadge(s.status)}</td><td><button type="button" class="request-eye" data-request-id="${escapeHTML(r.requisition_id)}" aria-label="View requisition details" title="View requisition details"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></td></tr>`;
+    }).join("") || '<tr><td colspan="7" class="empty-message">No matching purchase requests found.</td></tr>';
+    setText("purchaseRequestCount",`Showing ${rows.length} requisition(s)`);
+}
+function showRequestDetails(id) {
+    const r = purchaseRequestRecords.find(r=>String(r.requisition_id)===String(id));
+    if (!r) return;
+    viewedRequestId = String(id);
+    setText("requestDetailsNumber",`${r.requisition_number} · ${formatDate(r.request_date)}`);
+    setText("requestDetailsPurpose",r.purpose ?? "—");
+    const s = requestSummary(r);
+    $("requestDetailsItems").innerHTML = `<div class="request-summary">${s.entries.length} products · ${s.shortages} shortage items · ${requestBadge(s.status)}</div>` + s.entries.map(e=>{
+        const q=requestQuantities(e), status=getRequestItemStatus(r,e);
+        const metrics=[["Requested",e.requested_quantity],["Approved",e.approved_quantity],["Reserved",q.reserved],["Actual shortage",q.shortage],["Allocated",q.allocated],["Fulfilled",q.fulfilled],["Outstanding",q.outstanding],["To purchase",q.remaining]];
+        const canCreate=allowed("purchasing.create") && r.status==="Approved" && !q.invalid && q.remaining>0;
+        return `<article class="request-product"><header><strong>${escapeHTML(e.item_name)}</strong>${requestBadge(status)}</header><div class="request-metrics">${metrics.map(([label,v],i)=>`<div class="request-metric"><span>${label}</span><strong>${escapeHTML(i>1 && (r.status!=="Approved" || q.invalid || !Number.isFinite(v)) ? "—" : v ?? "—")}</strong></div>`).join("")}</div>${canCreate?`<footer><button type="button" class="view-order-btn create-po-from-request" data-requisition-id="${escapeHTML(r.requisition_id)}" data-requisition-item-id="${escapeHTML(e.requisition_item_id)}">Create PO</button></footer>`:""}</article>`;
+    }).join("");
+    $("requestDetailsModal").hidden=false;
+    $("closeRequestDetails").focus();
+}
+function closeRequestDetails() { $("requestDetailsModal").hidden=true; viewedRequestId=null; }
 
 /* ==========================================
    LOAD PURCHASE REQUESTS
 ========================================== */
 
 async function loadPurchaseRequests() {
+    requestsReady = false;
     const tableBody = $("purchaseRequestsBody");
 
     if (tableBody) {
         tableBody.innerHTML = `
             <tr>
-                <td colspan="8" class="empty-message">
+                <td colspan="7" class="empty-message">
                     Loading requisitions from Supabase...
                 </td>
             </tr>
@@ -314,6 +195,7 @@ async function loadPurchaseRequests() {
                 request_date,
                 purpose,
                 status,
+                supplier_id,
                 requisition_items (
                     requisition_item_id,
                     item_id,
@@ -321,6 +203,7 @@ async function loadPurchaseRequests() {
                     approved_quantity,
                     available_quantity,
                     shortage_quantity,
+                    requires_reconciliation,
                     estimated_unit_cost
                 )
             `)
@@ -367,48 +250,54 @@ async function loadPurchaseRequests() {
             }))
         }));
 
-        /* Load active PO allocations */
-
-        const {
-            data: allocations,
-            error: allocationError
-        } = await supabase
-            .from("purchase_order_requisition_items")
-            .select(
-                "requisition_item_id, quantity_allocated"
-            )
-            .eq("allocation_status", "Active");
-
-        if (allocationError) {
-            throw allocationError;
+        // Fetch paginated related rows; never silently truncate at the API row limit.
+        async function allRows(build) {
+            const rows = [];
+            for (let offset = 0; ; offset += 500) {
+                const {data,error} = await build().range(offset,offset+499);
+                if (error) throw error;
+                rows.push(...(data ?? []));
+                if (!data || data.length < 500) return rows;
+            }
         }
-
+        const [allocations,reservations] = await Promise.all([
+            allRows(() => supabase.from("purchase_order_requisition_items")
+                .select("allocation_id,requisition_item_id,quantity_allocated,quantity_fulfilled,purchase_order_items!inner(purchase_orders!inner(purchase_status,approval_status))")
+                .eq("allocation_status","Active").order("allocation_id")),
+            allRows(() => supabase.from("stock_reservations")
+                .select("reservation_id,requisition_item_id,item_id,reserved_quantity")
+                .eq("reservation_status","Active").order("reservation_id"))
+        ]);
+        const entries = new Map(purchaseRequestRecords.flatMap(r => r.requisition_items.map(e => [String(e.requisition_item_id),e])));
         allocatedByRequisitionItem = new Map();
-
-        for (const allocation of allocations ?? []) {
-            const key = String(
-                allocation.requisition_item_id
-            );
-
-            const previous =
-                allocatedByRequisitionItem.get(key) ?? 0;
-
-            allocatedByRequisitionItem.set(
-                key,
-                previous + Number(
-                    allocation.quantity_allocated
-                )
-            );
+        reservationByItem = new Map();
+        for (const row of allocations) {
+            const po = row.purchase_order_items?.purchase_orders;
+            if (po?.purchase_status === "Cancelled" || po?.approval_status === "Rejected") continue;
+            const key = String(row.requisition_item_id);
+            const a = allocatedByRequisitionItem.get(key) ?? {allocated:0,fulfilled:0,invalid:false};
+            const n = Number(row.quantity_allocated), f = Number(row.quantity_fulfilled);
+            a.invalid ||= !po || row.quantity_fulfilled == null || !Number.isSafeInteger(n) || !Number.isSafeInteger(f) || n <= 0 || f < 0 || f > n;
+            a.allocated += n; a.fulfilled += f;
+            allocatedByRequisitionItem.set(key,a);
         }
-
+        for (const row of reservations) {
+            const key = String(row.requisition_item_id);
+            const r = reservationByItem.get(key) ?? {reserved:0,invalid:false};
+            const n = Number(row.reserved_quantity);
+            r.invalid ||= !Number.isSafeInteger(n) || n <= 0 || String(entries.get(key)?.item_id) !== String(row.item_id);
+            r.reserved += n;
+            reservationByItem.set(key,r);
+        }
+        requestsReady = true;
         renderPurchaseRequests();
 
-        console.log(
-            "Purchase requests loaded:",
-            purchaseRequestRecords
-        );
+
 
     } catch (error) {
+        purchaseRequestRecords = [];
+        requestsReady = false;
+        setText("purchaseRequestCount", "Purchase requests unavailable");
         console.error(
             "Purchase requests loading error:",
             error
@@ -417,7 +306,7 @@ async function loadPurchaseRequests() {
         if (tableBody) {
             tableBody.innerHTML = `
                 <tr>
-                    <td colspan="8" class="empty-message">
+                    <td colspan="7" class="empty-message">
                         Unable to load requisitions.
                         Check the browser Console.
                     </td>
@@ -682,20 +571,7 @@ function populateSuppliers() {
         });
     }
 
-    if (supplierSelect) {
-        supplierSelect.innerHTML =
-            '<option value="">Select a supplier</option>';
 
-        activeSuppliers.forEach((supplier) => {
-            const option =
-                document.createElement("option");
-
-            option.value = supplier.supplier_id;
-            option.textContent = supplier.supplier_name;
-
-            supplierSelect.appendChild(option);
-        });
-    }
 }
 
 /* ==========================================
@@ -856,6 +732,98 @@ supabase
    PURCHASE ORDER DETAILS
 ========================================== */
 
+
+// Supplier email status: read-only queries; retry is authorized by the database RPC.
+let emailViewVersion = 0;
+let emailViewOrder = null;
+let retryEmailId = null;
+let retryEmailBusy = false;
+const retryableEmailErrors = new Set(["SMTP_CONNECTION_FAILED", "SMTP_CONFIGURATION_ERROR", "SMTP_AUTHENTICATION_FAILED", "SMTP_RECIPIENT_REJECTED", "SMTP_MESSAGE_REJECTED", "WORKER_INTERRUPTED", "EMAIL_PROCESSING_FAILED"]);
+function emailField(parent, label, value) {
+    const field = document.createElement("div");
+    const title = document.createElement("span");
+    const detail = document.createElement("strong");
+    title.textContent = label;
+    detail.textContent = value ?? "—";
+    field.append(title, detail);
+    parent.append(field);
+}
+async function loadPoEmail(order) {
+    const version = ++emailViewVersion;
+    emailViewOrder = order;
+    retryEmailId = null;
+    const records = $("poEmailRecords"), retry = $("retryPoEmailBtn"), refresh = $("refreshPoEmailBtn");
+    retry.hidden = true;
+    refresh.disabled = true;
+    records.replaceChildren();
+    setText("poEmailStatus", "Loading…");
+    setText("poEmailFeedback", "");
+    try {
+        const {data, error} = await supabase.from("purchase_order_emails")
+            .select("email_id,recipient_email,email_status,attempt_count,max_attempts,is_test_mode,last_error,sent_at,delivered_at,provider_message_id")
+            .eq("po_id", order.po_id).order("email_id", {ascending:false});
+        if (error) throw error;
+        const rows = data || [];
+        let attempts = [];
+        if (rows.length) {
+            const result = await supabase.from("purchase_order_email_attempts").select("email_id,attempt_status").in("email_id", rows.map(row => row.email_id));
+            if (result.error) throw result.error;
+            attempts = result.data || [];
+        }
+        if (version !== emailViewVersion) return;
+        setText("poEmailStatus", rows.length ? rows[0].email_status : "Not queued");
+        if (!rows.length) setText("poEmailFeedback", "No supplier email record exists for this order.");
+        for (const row of rows) {
+            const card = document.createElement("div");
+            card.className = "po-email-record";
+            const blocked = attempts.some(a => String(a.email_id) === String(row.email_id) && ["Unknown", "Processing", "Sent"].includes(a.attempt_status));
+            emailField(card, "Mode / Status", `${row.is_test_mode ? "Test" : "Production"} · ${row.email_status}`);
+            emailField(card, "Recipient", row.recipient_email || "Not available");
+            emailField(card, "Attempts", `${row.attempt_count} / ${row.max_attempts}`);
+            emailField(card, "Sent", row.sent_at ? new Date(row.sent_at).toLocaleString("en-PH", {timeZone:"Asia/Manila"}) : "Not recorded");
+            if (row.last_error) emailField(card, "Failure reason", row.last_error.replaceAll("_", " "));
+            if (row.email_status === "Sent") emailField(card, "Delivery", "Accepted by email provider; inbox delivery not confirmed.");
+            if (row.email_status === "Failed" && blocked) emailField(card, "Retry", "Previous attempt requires verification.");
+            records.append(card);
+            if (rows.length === 1 && allowed("purchasing.order") && order.approval_status === "Approved" && order.purchase_status === "Ordered" && row.email_status === "Failed" && row.is_test_mode === true && row.recipient_email?.trim().toLowerCase() === "pthereseann@gmail.com" && Number(row.attempt_count) < Number(row.max_attempts) && !row.provider_message_id && !row.sent_at && !row.delivered_at && !blocked && retryableEmailErrors.has(row.last_error)) {
+                retryEmailId = row.email_id;
+                retry.hidden = false;
+            }
+        }
+    } catch (error) {
+        if (version !== emailViewVersion) return;
+        console.error("Email status unavailable", error);
+        setText("poEmailStatus", "Unavailable");
+        setText("poEmailFeedback", "Unable to load email status. Refresh to try again.");
+    } finally {
+        if (version === emailViewVersion) refresh.disabled = false;
+    }
+}
+$("refreshPoEmailBtn")?.addEventListener("click", () => { if (emailViewOrder && !retryEmailBusy) void loadPoEmail(emailViewOrder); });
+$("retryPoEmailBtn")?.addEventListener("click", async () => {
+    if (retryEmailBusy || retryEmailId == null || !requireAction("purchasing.order")) return;
+    const order = emailViewOrder, id = retryEmailId, version = emailViewVersion;
+    const button = $("retryPoEmailBtn");
+    retryEmailBusy = true;
+    button.disabled = true;
+    button.textContent = "Queuing…";
+    try {
+        const {data,error} = await supabase.rpc("retry_purchase_order_email", {p_email_id:id});
+        if (error) throw error;
+        if (data?.success !== true) throw new Error("Retry was not confirmed.");
+        if (version === emailViewVersion) {
+            await loadPoEmail(order);
+            if (emailViewOrder === order) setText("poEmailFeedback", "Retry queued. Refresh status to check the worker result.");
+        }
+    } catch (error) {
+        if (version === emailViewVersion) setText("poEmailFeedback", error?.message || "Unable to queue retry.");
+    } finally {
+        retryEmailBusy = false;
+        button.disabled = false;
+        button.textContent = "Retry Email";
+    }
+});
+
 function showOrderDetails(poId) {
     const order = purchaseOrders.find(
         (entry) =>
@@ -928,6 +896,7 @@ const markAsOrderedBtn = $("markAsOrderedBtn");
 
 if (markAsOrderedBtn) {
     const canMarkAsOrdered =
+        allowed("purchasing.order") &&
         order.approval_status === "Approved" &&
         order.purchase_status === "Pending";
 
@@ -1018,6 +987,7 @@ if (markAsOrderedBtn) {
     }
 
     viewModal.hidden = false;
+    void loadPoEmail(order);
 
     $("closeViewPurchaseModal")?.focus();
 }
@@ -1175,74 +1145,76 @@ let isMarkingAsOrdered = false;
 
 async function markPurchaseOrderAsOrdered(poId) {
     if (isMarkingAsOrdered) return;
+    if (!requireAction("purchasing.order")) return;
 
     const order = purchaseOrders.find(
-        (entry) => String(entry.po_id) === String(poId)
+        entry => String(entry.po_id) === String(poId)
     );
 
-if (
-    !order ||
-    order.approval_status !== "Approved" ||
-    order.purchase_status !== "Pending"
-) {
-    showOrderedMessage(
-        "Purchase Order Unavailable",
-        "Only approved and pending Purchase Orders can be marked as ordered."
-    );
-    return;
-}
+    if (!order) {
+        showOrderedMessage("Purchase Order Not Found",
+            "Refresh the Purchase Orders list and try again.");
+        return;
+    }
 
-const confirmed = await showOrderedConfirmation(
-    order.po_number
-);
+    if (order.approval_status !== "Approved" ||
+        order.purchase_status !== "Pending") {
+        showOrderedMessage("Purchase Order Unavailable",
+            `This order cannot be marked as Ordered. Current status: ${order.purchase_status ?? "Unknown"}.`);
+        return;
+    }
 
-if (!confirmed) return;
+    const confirmed = await showOrderedConfirmation(order.po_number);
+    if (!confirmed) return;
 
     const button = $("markAsOrderedBtn");
     isMarkingAsOrdered = true;
-
     if (button) {
         button.disabled = true;
         button.textContent = "Processing...";
+        button.setAttribute("aria-busy", "true");
     }
 
     try {
         const { data, error } = await supabase.rpc(
             "mark_purchase_order_as_ordered",
-            {
-                p_po_id: Number(poId)
-            }
+            { p_po_id: Number(poId) }
         );
-
         if (error) throw error;
 
-        if (!data?.success) {
-            throw new Error("The order status was not updated.");
+        const result = Array.isArray(data) ? data[0] : data;
+        const payload = typeof result === "string" ? JSON.parse(result) : result;
+        if (!payload || payload.success !== true) {
+            throw new Error(payload?.message || payload?.error ||
+                "The database did not confirm the order update.");
         }
 
-        await loadPurchasingData();
-
+        await Promise.all([loadPurchasingData(), loadPurchaseRequests()]);
         closeViewModal();
 
-showOrderedSuccess(order.po_number);
+        showOrderedMessage(
+            "Purchase Order Marked as Ordered",
+            `${order.po_number} is now Ordered. Supplier email status: ${payload.email_status || "Pending"}. Check Supplier Email in the order details for the latest status.`
+        );
     } catch (error) {
         console.error("Mark as Ordered failed:", error);
-
-        alert(
-            "Unable to mark Purchase Order as Ordered:\n\n" +
-            (error.message ?? "Unknown error")
+        showOrderedMessage(
+            "Unable to Mark as Ordered",
+            error?.message || "An unexpected error occurred. Check the browser console and Supabase RPC logs."
         );
-
     } finally {
         isMarkingAsOrdered = false;
-
         if (button) {
             button.disabled = false;
             button.textContent = "Mark as Ordered";
+            button.removeAttribute("aria-busy");
         }
     }
 }
 function closeViewModal() {
+    ++emailViewVersion;
+    emailViewOrder = null;
+    retryEmailId = null;
     const modal = $("viewPurchaseModal");
 
     if (modal) {
@@ -1254,10 +1226,93 @@ function closeViewModal() {
    CREATE PURCHASE ORDER FORM
 ========================================== */
 
+let priceVersion = 0;
+let inventoryPriceReady = false;
+async function fetchInventoryPrice(entry) {
+    const {data,error} = await supabase.from("items").select("unit_cost").eq("item_id",entry.item_id).eq("is_active",true).single();
+    if (error) throw error;
+    const price = Number(data?.unit_cost);
+    if (data?.unit_cost == null || !Number.isFinite(price) || price < 0) throw new Error("Inventory price unavailable.");
+    return Number(price.toFixed(2));
+}
+function updateEstimatedTotal() {
+    const quantity = Number($("purchaseQuantity").value);
+    setText("purchaseEstimatedTotal", inventoryPriceReady && Number.isSafeInteger(quantity) && quantity > 0 ? formatPeso(quantity * Number($("purchaseUnitCost").value)) : "—");
+}
+async function loadInventoryPrice(entry) {
+    const version = ++priceVersion;
+    inventoryPriceReady = false;
+    $("purchaseUnitCost").value = "";
+    setText("purchasePriceHint", "Loading inventory price...");
+    updateEstimatedTotal();
+    syncPOSupplierButton();
+    try {
+        const price = await fetchInventoryPrice(entry);
+        if (version !== priceVersion) return;
+        $("purchaseUnitCost").value = price.toFixed(2);
+        inventoryPriceReady = true;
+        setText("purchasePriceHint", "Automatically retrieved from Inventory.");
+    } catch (error) {
+        if (version !== priceVersion) return;
+        setText("purchasePriceHint", "Price unavailable. Close and reopen the form.");
+    } finally {
+        if (version === priceVersion) { updateEstimatedTotal(); syncPOSupplierButton(); }
+    }
+}
+let supplierLookupVersion = 0;
+let eligibleSuppliers = [];
+let supplierLookupReady = false;
+function syncPOSupplierButton() {
+    const button = $("purchaseForm").querySelector('button[type="submit"]');
+    button.disabled = isSubmittingPurchase || !inventoryPriceReady || !supplierLookupReady || !eligibleSuppliers.some(s => String(s.supplier_id) === $("purchaseSupplier").value);
+}
+async function fetchEligibleSuppliers(entry) {
+    const {data,error} = await supabase.rpc("get_eligible_requisition_suppliers", {p_requisition_item_id: entry.requisition_item_id});
+    if (error) throw error;
+    return data ?? [];
+}
+async function loadPOSuppliers(entry, previous = "") {
+    const version = ++supplierLookupVersion;
+    const select = $("purchaseSupplier");
+    supplierLookupReady = false;
+    eligibleSuppliers = [];
+    select.disabled = true;
+    select.replaceChildren(new Option("Checking eligible suppliers...", ""));
+    setText("purchaseSupplierHint", "Matching inventory item to active suppliers...");
+    syncPOSupplierButton();
+    try {
+        const rows = await fetchEligibleSuppliers(entry);
+        if (version !== supplierLookupVersion) return;
+        eligibleSuppliers = rows;
+        select.replaceChildren(new Option(rows.length ? "Select an eligible supplier" : "No eligible supplier", ""));
+        for (const s of rows) select.add(new Option(s.supplier_name + (s.is_assigned ? " (Assigned)" : ""), String(s.supplier_id)));
+        const auto = rows.length === 1 ? rows[0] : null;
+        select.value = rows.some(s => String(s.supplier_id) === previous) ? previous : auto ? String(auto.supplier_id) : "";
+        select.disabled = rows.length <= 1;
+        supplierLookupReady = true;
+        setText("purchaseSupplierHint", !rows.length ? "No active supplier provides this item or matches the assigned supplier. Update the supplier catalog before purchasing." : rows[0].is_assigned ? "Requisition-assigned supplier selected." : rows.length === 1 ? "Only eligible supplier selected automatically." : "Choose one of the eligible suppliers.");
+    } catch (error) {
+        if (version !== supplierLookupVersion) return;
+        select.replaceChildren(new Option("Supplier lookup unavailable", ""));
+        setText("purchaseSupplierHint", "Unable to check suppliers. Close and reopen the form. " + error.message);
+    } finally { if (version === supplierLookupVersion) syncPOSupplierButton(); }
+}
+
 function resetPurchaseForm() {
     const form = $("purchaseForm");
 
     form?.reset();
+    ++priceVersion;
+    inventoryPriceReady = false;
+    setText("purchasePriceHint", "");
+    updateEstimatedTotal();
+    ++supplierLookupVersion;
+    eligibleSuppliers = [];
+    supplierLookupReady = false;
+    $("purchaseSupplier").replaceChildren(new Option("Select an eligible supplier", ""));
+    $("purchaseSupplier").disabled = true;
+    setText("purchaseSupplierHint", "");
+    syncPOSupplierButton();
 
     selectedRequisition = null;
     selectedRequisitionItem = null;
@@ -1297,7 +1352,7 @@ function closePurchaseModal() {
 }
 
 function openPOFromRequisition(button) {
-    if (isSubmittingPurchase) return;
+    if (isSubmittingPurchase || !requireAction("purchasing.create")) return;
 
     const requisition = purchaseRequestRecords.find(
         (request) =>
@@ -1320,6 +1375,7 @@ function openPOFromRequisition(button) {
 
     if (
         requisition.status !== "Approved" ||
+        requestQuantities(entry).invalid ||
         !Number.isInteger(shortage) ||
         shortage <= 0
     ) {
@@ -1373,9 +1429,7 @@ function openPOFromRequisition(button) {
     quantityInput.max = String(shortage);
     quantityInput.step = "1";
 
-    costInput.value = Number(
-        entry.estimated_unit_cost ?? 0
-    ).toFixed(2);
+    costInput.value = "";
 
     if (purposeInput) {
         purposeInput.value =
@@ -1390,22 +1444,8 @@ function openPOFromRequisition(button) {
 
     modal.hidden = false;
 
-    console.log(
-        "Purchase Order form prepared:",
-        {
-            requisition_id:
-                requisition.requisition_id,
-
-            requisition_item_id:
-                entry.requisition_item_id,
-
-            item_id:
-                entry.item_id,
-
-            remaining_shortage:
-                shortage
-        }
-    );
+    void loadPOSuppliers(entry);
+    void loadInventoryPrice(entry);
 }
 
 /* ==========================================
@@ -1513,7 +1553,7 @@ async function submitPurchaseOrder(event) {
     event.preventDefault();
     event.stopImmediatePropagation();
 
-    if (isSubmittingPurchase) return;
+    if (isSubmittingPurchase || !requireAction("purchasing.create")) return;
 
     if (
         !selectedRequisition ||
@@ -1548,6 +1588,7 @@ async function submitPurchaseOrder(event) {
     );
 
     if (
+        requestQuantities(selectedRequisitionItem).invalid ||
         !Number.isInteger(quantity) ||
         quantity < 1 ||
         quantity > remaining
@@ -1560,7 +1601,7 @@ async function submitPurchaseOrder(event) {
     }
 
     if (
-        !costInput?.value?.trim() ||
+        !inventoryPriceReady || !costInput?.value?.trim() ||
         !Number.isFinite(unitCost) ||
         unitCost < 0
     ) {
@@ -1576,16 +1617,20 @@ async function submitPurchaseOrder(event) {
         return;
     }
 
-    const supplierName =
-        supplierSelect.selectedOptions[0]?.textContent ??
-        "N/A";
+    if (!supplierLookupReady || !eligibleSuppliers.some(s => String(s.supplier_id) === String(supplierId))) {
+        showOrderedMessage("Supplier unavailable", "Select an eligible supplier before continuing.");
+        return;
+    }
+    const supplierName = eligibleSuppliers.find(s => String(s.supplier_id) === String(supplierId)).supplier_name;
 
     const total = quantity * unitCost;
 
     /* Confirm real database creation */
 
     
-const confirmed = await showPOConfirmation({
+isSubmittingPurchase = true;
+let confirmed = false;
+try { confirmed = await showPOConfirmation({
     requisition:
         selectedRequisition.requisition_number,
     item:
@@ -1599,7 +1644,7 @@ const confirmed = await showPOConfirmation({
     total:
         total
 });
-
+} finally { if (!confirmed) isSubmittingPurchase = false; }
 
     if (!confirmed) return;
 
@@ -1615,6 +1660,26 @@ const confirmed = await showPOConfirmation({
     }
 
     try {
+        const currentPrice = await fetchInventoryPrice(selectedRequisitionItem);
+        if (currentPrice !== unitCost) {
+            costInput.value = currentPrice.toFixed(2);
+            updateEstimatedTotal();
+            throw new Error("Inventory price changed. Review the updated price and confirm again.");
+        }
+        const fresh = await fetchEligibleSuppliers(selectedRequisitionItem);
+        if (!fresh.some(s => String(s.supplier_id) === String(supplierId))) {
+            await loadPOSuppliers(selectedRequisitionItem);
+            throw new Error("Supplier eligibility changed. Review the updated supplier selection.");
+        }
+        const entryId = String(selectedRequisitionItem.requisition_item_id);
+        await loadPurchaseRequests();
+        const request = purchaseRequestRecords.find(r => r.requisition_items.some(e => String(e.requisition_item_id) === entryId));
+        const entry = request?.requisition_items.find(e => String(e.requisition_item_id) === entryId);
+        if (!request || request.status !== "Approved" || requestQuantities(entry).invalid || quantity > remainingShortage(entry)) {
+            $("purchaseModal").hidden = true;
+            resetPurchaseForm();
+            throw new Error("Requisition availability changed. Reopen the purchase request and review its remaining shortage.");
+        }
         const {
             data,
             error
@@ -1699,7 +1764,7 @@ const confirmed = await showPOConfirmation({
         isSubmittingPurchase = false;
 
         if (submitButton) {
-            submitButton.disabled = false;
+            syncPOSupplierButton();
             submitButton.textContent =
                 "Create Purchase Order";
         }
@@ -1786,7 +1851,8 @@ async function loadLoggedInUser() {
 
 document.addEventListener(
     "DOMContentLoaded",
-    () => {
+    async () => {
+        if (!await profileReady) return;
 
         /* Purchase Request filters */
 
@@ -1824,21 +1890,20 @@ document.addEventListener(
 
         /* Create PO from requisition */
 
-        $("purchaseRequestsBody")?.addEventListener(
-            "click",
-            (event) => {
-                const button = event.target.closest(
-                    ".create-po-from-request"
-                );
+        $("purchaseRequestsBody").addEventListener("click",event=>{
+            const b=event.target.closest(".request-eye"); if(b) showRequestDetails(b.dataset.requestId);
+        });
+        $("requestDetailsItems").addEventListener("click",event=>{
+            const b=event.target.closest(".create-po-from-request");
+            if(b && !b.disabled) { closeRequestDetails(); openPOFromRequisition(b); }
+        });
+        $("closeRequestDetails").addEventListener("click",closeRequestDetails);
+        $("closeRequestDetailsFooter").addEventListener("click",closeRequestDetails);
+        $("requestDetailsModal").addEventListener("click",e=>{if(e.target===$("requestDetailsModal")) closeRequestDetails();});
+        document.addEventListener("keydown",e=>{if(e.key==="Escape" && !$("requestDetailsModal").hidden) closeRequestDetails();});
 
-                if (!button || button.disabled) {
-                    return;
-                }
-
-                openPOFromRequisition(button);
-            }
-        );
-
+        $("purchaseSupplier").addEventListener("change", syncPOSupplierButton);
+        $("purchaseQuantity").addEventListener("input", updateEstimatedTotal);
         /* Purchase Order form submission */
 
         $("purchaseForm")?.addEventListener(
@@ -1888,18 +1953,21 @@ document.addEventListener(
         );
 /* Mark Purchase Order as Ordered */
 
-$("markAsOrderedBtn")?.addEventListener(
-    "click",
-    async () => {
-        const button = $("markAsOrderedBtn");
+document.addEventListener("click", async event => {
+    const button = event.target.closest("#markAsOrderedBtn");
+    if (!button || button.disabled) return;
 
-        if (!button || button.disabled) return;
+    event.preventDefault();
+    event.stopPropagation();
 
-        await markPurchaseOrderAsOrdered(
-            button.dataset.orderId
-        );
+    const poId = button.dataset.orderId;
+    if (!poId) {
+        showOrderedMessage("Missing Purchase Order",
+            "The selected Purchase Order ID was not attached to the action button. Close and reopen the order details.");
+        return;
     }
-);
+    await markPurchaseOrderAsOrdered(poId);
+});
         /* Close details drawer */
 
         $("closeViewPurchaseModal")?.addEventListener(
@@ -1961,30 +2029,50 @@ $("markAsOrderedBtn")?.addEventListener(
 let editingSupplierId = null;
 let savingSupplier = false;
 const supplierFields = ["supplier_name", "contact_person", "contact_number", "email", "address", "status"];
+let supplierCatalog = [];
+let catalogItems = [];
+let selectedSupplierItems = new Set();
+let catalogReady = false;
+function suppliedItems(s) {
+    return supplierCatalog.filter(x => String(x.supplier_id) === String(s.supplier_id) && x.is_active);
+}
+function catalogName(id) {
+    return catalogItems.find(x => String(x.item_id) === String(id))?.item_name ?? `Item #${id}`;
+}
 function renderSuppliers() {
     const search = $("supplierSearch").value.trim().toLowerCase();
     const status = $("supplierStatusFilter").value;
-    const rows = suppliers.filter(s => (!status || s.status === status) && [s.supplier_id, ...supplierFields.map(k => s[k])].join(" ").toLowerCase().includes(search));
-    $("suppliersBody").innerHTML = rows.length ? rows.map(s => `<tr><td>${escapeHTML(s.supplier_id)}</td>${supplierFields.slice(0,-1).map(k => `<td>${escapeHTML(s[k] ?? "—")}</td>`).join("")}<td><span class="po-status po-status-${s.status === "Active" ? "approved" : "cancelled"}">${escapeHTML(s.status)}</span></td><td><button type="button" class="view-order-btn edit-supplier" data-id="${escapeHTML(s.supplier_id)}">Edit</button></td></tr>`).join("") : '<tr><td colspan="8" class="empty-message">No matching suppliers found.</td></tr>';
+    const rows = suppliers.filter(s => (!status || s.status === status) && [s.supplier_id, ...supplierFields.map(k => s[k]), ...suppliedItems(s).map(x => catalogName(x.item_id))].join(" ").toLowerCase().includes(search));
+    $("suppliersBody").innerHTML = rows.length ? rows.map(s => `<tr><td>${escapeHTML(s.supplier_id)}</td>${supplierFields.slice(0,-1).map(k => `<td>${escapeHTML(s[k] ?? "—")}</td>`).join("")}<td>${suppliedItems(s).map(x => `<div class="supplier-item-chip">${escapeHTML(catalogName(x.item_id))}</div>`).join("") || "No supplied items"}</td><td><span class="po-status po-status-${s.status === "Active" ? "approved" : "cancelled"}">${escapeHTML(s.status)}</span></td><td>${allowed("supplier.manage") ? `<button type="button" class="view-order-btn edit-supplier" data-id="${escapeHTML(s.supplier_id)}">Edit</button>` : "—"}</td></tr>`).join("") : '<tr><td colspan="9" class="empty-message">No matching suppliers found.</td></tr>';
     setText("supplierCount", `Showing ${rows.length} of ${suppliers.length} suppliers`);
 }
 async function refreshSuppliers() {
-    const {data,error} = await supabase.from("suppliers").select("*").order("supplier_name");
-    if (error) throw error;
-    suppliers = data ?? [];
+    catalogReady = false;
+    const results = await Promise.all([supabase.from("suppliers").select("*").order("supplier_name"), supabase.from("supplier_items").select("supplier_id,item_id,is_active"), supabase.from("items").select("item_id,item_name,is_active").order("item_name")]);
+    for (const r of results) if (r.error) throw r.error;
+    [suppliers,supplierCatalog,catalogItems] = results.map(r => r.data ?? []);
+    catalogReady = true;
     const filter = $("supplierFilter").value;
     populateSuppliers();
     $("supplierFilter").value = filter;
     renderSuppliers();
     renderPurchaseOrders();
 }
-function openSupplierForm(s = null) {
-    if (savingSupplier) return;
+function renderSupplierChoices() {
+    const q = $("supplierItemSearch").value.trim().toLowerCase();
+    $("supplierItemChoices").innerHTML = catalogItems.filter(i => i.is_active && i.item_name.toLowerCase().includes(q)).map(i => `<label class="supplier-choice"><input type="checkbox" value="${escapeHTML(i.item_id)}" ${selectedSupplierItems.has(String(i.item_id)) ? 'checked' : ''}>${escapeHTML(i.item_name)}</label>`).join("") || '<p>No matching active items.</p>';
+    setText("supplierSelectedCount", `${selectedSupplierItems.size} selected`);
+}
+async function openSupplierForm(s = null) {
+    if (savingSupplier || !requireAction("supplier.manage")) return;
+    if (!catalogReady) { showOrderedMessage("Catalog unavailable", "Reload the Suppliers tab before editing."); return; }
     editingSupplierId = s?.supplier_id ?? null;
     $("supplierForm").reset();
+    selectedSupplierItems = new Set(s ? suppliedItems(s).filter(x => catalogItems.some(i => String(i.item_id) === String(x.item_id) && i.is_active)).map(x => String(x.item_id)) : []);
     supplierFields.forEach(k => { $("supplier_" + k).value = s?.[k] ?? (k === "status" ? "Active" : ""); });
     setText("supplierModalTitle", s ? "Edit Supplier" : "Add Supplier");
-    setText("supplierFormMessage", "");
+    setText("supplierFormMessage", s && suppliedItems(s).length !== selectedSupplierItems.size ? "Inactive inventory items will be removed when saved." : "");
+    renderSupplierChoices();
     $("supplierModal").hidden = false;
     $("supplier_supplier_name").focus();
 }
@@ -1993,14 +2081,21 @@ function closeSupplierForm() {
     $("supplierModal").hidden = true;
     $("addSupplierBtn").focus();
 }
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
+    if (!await profileReady) return;
     $("suppliersTab").addEventListener("click", async () => {
-        try { await refreshSuppliers(); } catch (e) { $("suppliersBody").innerHTML = `<tr><td colspan="8" class="empty-message">${escapeHTML(e.message)}</td></tr>`; }
+        try { await refreshSuppliers(); } catch (e) { $("suppliersBody").innerHTML = `<tr><td colspan="9" class="empty-message">${escapeHTML(e.message)}</td></tr>`; }
+    });
+    $("supplierItemSearch").addEventListener("input", renderSupplierChoices);
+    $("supplierItemChoices").addEventListener("change", e => {
+        if (e.target.type !== "checkbox") return;
+        if (e.target.checked) selectedSupplierItems.add(e.target.value); else selectedSupplierItems.delete(e.target.value);
+        setText("supplierSelectedCount", `${selectedSupplierItems.size} selected`);
     });
     $("supplierSearch").addEventListener("input", renderSuppliers);
     $("supplierStatusFilter").addEventListener("change", renderSuppliers);
     $("addSupplierBtn").addEventListener("click", () => openSupplierForm());
-    $("suppliersBody").addEventListener("click", e => {
+    $("suppliersBody").addEventListener("click", async e => {
         const b = e.target.closest(".edit-supplier");
         if (b) { const s = suppliers.find(s => String(s.supplier_id) === b.dataset.id); if (s) openSupplierForm(s); }
     });
@@ -2010,17 +2105,20 @@ document.addEventListener("DOMContentLoaded", () => {
     document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("supplierModal").hidden) closeSupplierForm(); });
     $("supplierForm").addEventListener("submit", async e => {
         e.preventDefault();
-        if (savingSupplier) return;
+        if (savingSupplier || !requireAction("supplier.manage")) return;
         const payload = Object.fromEntries(supplierFields.map(k => [k, $("supplier_" + k).value.trim()]));
         if (supplierFields.some(k => !payload[k])) { setText("supplierFormMessage", "Please complete all fields."); return; }
+        if (!selectedSupplierItems.size) { setText("supplierFormMessage", "Select at least one supplied item."); return; }
         savingSupplier = true;
         $("saveSupplierBtn").disabled = true;
         setText("supplierFormMessage", "Saving...");
         try {
-            const query = editingSupplierId === null ? supabase.from("suppliers").insert(payload) : supabase.from("suppliers").update(payload).eq("supplier_id", editingSupplierId);
-            const {data,error} = await query.select("supplier_id").single();
+            const args = Object.fromEntries(Object.entries(payload).map(([k,v]) => ["p_" + k,v]));
+            args.p_item_ids = [...selectedSupplierItems];
+            if (editingSupplierId !== null) args.p_supplier_id = editingSupplierId;
+            const {data,error} = await supabase.rpc(editingSupplierId === null ? "create_supplier_with_items" : "update_supplier_with_items", args);
             if (error) throw error;
-            if (!data) throw new Error("No saved supplier was returned.");
+            if (data == null) throw new Error("No saved supplier was returned.");
             $("supplierModal").hidden = true;
             try { await refreshSuppliers(); } catch (e) { showOrderedMessage("Supplier saved", "Refresh the page to reload suppliers: " + e.message); return; }
             showOrderedMessage("Supplier saved", "Supplier information was saved successfully.");

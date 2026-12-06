@@ -130,7 +130,8 @@ export function hasPermission(profile, permission) {
         case "purchasing.order":
         case "purchasing.cancel":
         case "supplier.manage":
-            return isAdmin || (isStaff && isFinancial);
+            return isAdmin ||
+                (isFinancial && (isStaff || isManager));
 
         case "delivery.manage":
             return isAdmin;

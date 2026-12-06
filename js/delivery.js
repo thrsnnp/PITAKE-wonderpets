@@ -277,8 +277,19 @@ document.addEventListener("DOMContentLoaded", () => {
     if(delivery.queue) { if(delivery.canPrepare && delivery.items.length) action("Prepare Items",()=>openPreparation(delivery)); else footer.append(make("p","View only — preparation requires authorization and visible item details.","delivery-workflow-note")); return; }
     if(!delivery.reqId || !delivery.canPrepare) {footer.append(make("p","View only — no authorized workflow actions.","delivery-workflow-note"));return;}
     if(delivery.status==="Pending Preparation") action("Prepare Items",()=>advanceEvent(delivery,"prepare_event_delivery","Prepare all approved items? All shortages must be resolved."));
-    else if(delivery.status==="Ready for Release") action("Release Items",()=>advanceEvent(delivery,"release_event_delivery","Release all prepared items? This deducts physical and reserved inventory."));
-    else if(delivery.canPrepare && ["Released","Partially Returned"].includes(delivery.status)) {
+    else if(delivery.status==="Ready for Release") action(
+      delivery.deliveryType === "Replenishment"
+        ? "Issue Supplies"
+        : "Release Items",
+      () => advanceEvent(
+        delivery,
+        "release_event_delivery",
+        delivery.deliveryType === "Replenishment"
+          ? "Issue all prepared supplies? This deducts inventory and completes the replenishment."
+          : "Release all prepared items? This deducts physical and reserved inventory."
+      )
+    );
+    else if(delivery.deliveryType !== "Replenishment" && delivery.canPrepare && ["Released","Partially Returned"].includes(delivery.status)) {
       if(delivery.items.some(i=>i.type==="Consumable" && outstanding(i)>0)) action("Record Usage",()=>openUsage(delivery));
       if(delivery.items.some(i=>outstanding(i)>0)) action("Inspect Returns",()=>openReturns(delivery));
     }
@@ -331,10 +342,111 @@ document.addEventListener("DOMContentLoaded", () => {
     }catch(e){await deliveryMessage("Unable to load return details: "+e.message);}finally{eventBusy=false;renderActions(d);}
   }
   $("deliveryReturnForm").onsubmit=e=>{e.preventDefault();const d=selected();if(!d||eventBusy)return;const lines=[];for(const el of $("deliveryReturnItems").querySelectorAll("[data-item]")){if(el.dataset.asset){if(el.value)lines.push({delivery_item_id:Number(el.dataset.item),quantity:1,condition:el.value,asset_ids:[Number(el.dataset.asset)]});}else if(Number(el.value)>0)lines.push({delivery_item_id:Number(el.dataset.item),quantity:Number(el.value),condition:el.dataset.condition});}if(!lines.length){deliveryMessage("Select at least one returned item.");return;}for(const i of d.items){if(lines.filter(l=>l.delivery_item_id===Number(i.dbId)).reduce((s,l)=>s+l.quantity,0)>outstanding(i)){deliveryMessage("Return exceeds outstanding quantity for "+i.name);return;}}const args={p_delivery_id:d.dbId,p_returned_by:$("eventReturnedBy").value,p_items:lines,p_remarks:$("deliveryReturnRemarks").value.trim()||null};const key=JSON.stringify(args);if(returnRetry?.key!==key)returnRetry={key,id:crypto.randomUUID()};eventMutation(d,"record_event_delivery_return",{...args,p_request_id:returnRetry.id},"Confirm these inspected returns?", "deliveryReturnModal","return");};
+  /* PITAKE REPLENISHMENT JS V1 */
+
+  function setPreparationType(type) {
+    const d = preparationTarget;
+
+    if (!d || eventBusy) return;
+
+    const allowed = d.items.length > 0 &&
+      d.items.every(i => i.type === "Consumable");
+
+    if (type === "Replenishment" && !allowed) {
+      deliveryMessage(
+        "Replenishment is available for consumable supplies only."
+      );
+      return;
+    }
+
+    const isEvent = type === "Event";
+
+    $("deliveryPreparationType").value = type;
+
+    $("selectEventType").classList.toggle(
+      "active", isEvent
+    );
+
+    $("selectReplenishmentType").classList.toggle(
+      "active", !isEvent
+    );
+
+    $("selectEventType").setAttribute(
+      "aria-pressed", String(isEvent)
+    );
+
+    $("selectReplenishmentType").setAttribute(
+      "aria-pressed", String(!isEvent)
+    );
+
+    $("deliveryEventFields").hidden = !isEvent;
+    $("deliveryReplenishmentFields").hidden = isEvent;
+
+    [
+      "deliveryEventName",
+      "deliveryEventDate",
+      "deliveryVenue",
+      "deliveryClientName"
+    ].forEach(id => {
+      $(id).disabled = !isEvent;
+      $(id).required = isEvent;
+    });
+
+    [
+      "deliveryIssuanceDate",
+      "deliveryRecipientName",
+      "deliveryReplenishmentPurpose"
+    ].forEach(id => {
+      $(id).disabled = isEvent;
+      $(id).required = !isEvent;
+    });
+
+    $("deliveryDepartment").disabled = isEvent;
+
+    if (!isEvent) {
+      $("deliveryDepartment").value =
+        d.department || "";
+
+      if (!$("deliveryIssuanceDate").value) {
+        $("deliveryIssuanceDate").value = today();
+      }
+
+      if (!$("deliveryRecipientName").value) {
+        $("deliveryRecipientName").value =
+          d.requester || "";
+      }
+
+      if (!$("deliveryReplenishmentPurpose").value) {
+        $("deliveryReplenishmentPurpose").value =
+          d.event || "";
+      }
+    }
+  }
+
+  $("selectEventType").addEventListener(
+    "click",
+    () => setPreparationType("Event")
+  );
+
+  $("selectReplenishmentType").addEventListener(
+    "click",
+    () => setPreparationType("Replenishment")
+  );
+
   function openPreparation(d) {
     if(eventBusy || !d.queue || !d.canPrepare || !d.items.length) return;
     preparationTarget=d;
     $("createDeliveryForm").reset();
+
+    $("selectReplenishmentType").disabled =
+      !d.items.every(i => i.type === "Consumable");
+
+    $("selectReplenishmentType").title =
+      $("selectReplenishmentType").disabled
+        ? "Available for consumable supplies only"
+        : "Prepare supplies for internal replenishment";
+
+    setPreparationType("Event");
     $("deliveryRequisitionNote").textContent=`${d.requisition} · ${d.requester} · ${d.department} — Fully reserved. Stock is deducted only upon release.`;
     const root=$("deliveryItemRows"); root.replaceChildren();
     for(const i of d.items){const card=make("div","","event-requisition-card");card.append(make("strong",i.name),make("p",`Approved: ${i.requested} · Reserved: ${i.requested}`));root.append(card);}
@@ -342,7 +454,7 @@ document.addEventListener("DOMContentLoaded", () => {
     open("createDeliveryModal");
   }
   async function loadDeliveries() {
-    const rows = await fetchReportPages("event_deliveries", "delivery_id,delivery_number,delivery_status,requested_by,prepared_by,requisition_id,release_date,events(event_name,event_date,venue),delivery_items(delivery_item_id,quantity_requested,quantity_prepared,quantity_released,quantity_used,quantity_returned,condition_before,condition_after,items(item_name,category_id))", q => q.order("delivery_id", {ascending:false}));
+    const rows = await fetchReportPages("event_deliveries", "delivery_id,delivery_number,delivery_type,recipient_name,issuance_date,replenishment_purpose,delivery_status,requested_by,prepared_by,requisition_id,release_date,events(event_name,event_date,venue),delivery_items(delivery_item_id,quantity_requested,quantity_prepared,quantity_released,quantity_used,quantity_returned,condition_before,condition_after,items(item_name,category_id))", q => q.order("delivery_id", {ascending:false}));
     const metadata = await deliveryReadRPC("delivery_list_event_metadata");
 const metadataMap = new Map(metadata.map(m => [String(m.delivery_id), m]));
 const ids = [...new Set(rows.flatMap(r => [r.requested_by,r.prepared_by]).filter(Boolean))];
@@ -352,7 +464,17 @@ const ids = [...new Set(rows.flatMap(r => [r.requested_by,r.prepared_by]).filter
       if(!error) for(const u of data||[]) names.set(u.id,[u.first_name,u.last_name].filter(Boolean).join(" "));
     }
     const person = id => id ? names.get(id)||"User (name unavailable)" : "—";
-    deliveries = rows.map(r => ({dbId:r.delivery_id,reqId:r.requisition_id,id:r.delivery_number,event:r.events?.event_name||"—",isoDate:r.events?.event_date||"",venue:r.events?.venue||"—",requester:metadataMap.get(String(r.delivery_id))?.requester_name || person(r.requested_by),department:metadataMap.get(String(r.delivery_id))?.requester_department,personnel:person(r.prepared_by),requisition:metadataMap.get(String(r.delivery_id))?.requisition_number || (r.requisition_id ? `#${r.requisition_id}` : "—"),releaseDate:r.release_date?.slice(0,10)||"",status:({Pending:"Pending Preparation",Prepared:"Ready for Release"})[r.delivery_status]||r.delivery_status,items:(r.delivery_items||[]).map(i=>({dbId:i.delivery_item_id,name:i.items?.item_name||"Unknown item",type:({1:"Consumable",2:"Equipment",3:"Rental Costume"})[i.items?.category_id]||"Item",requested:i.quantity_requested,prepared:i.quantity_prepared,released:i.quantity_released,used:i.quantity_used,returned:i.quantity_returned,condition:i.condition_after||i.condition_before||"—"}))}));
+    deliveries = rows.map(r => ({dbId:r.delivery_id,reqId:r.requisition_id,id:r.delivery_number,deliveryType:r.delivery_type||"Event",
+recipient:r.recipient_name||"",
+event:r.delivery_type==="Replenishment"
+  ? (r.replenishment_purpose||"Internal Replenishment")
+  : (r.events?.event_name||"—"),
+isoDate:r.delivery_type==="Replenishment"
+  ? (r.issuance_date||"")
+  : (r.events?.event_date||""),
+venue:r.delivery_type==="Replenishment"
+  ? ("Replenishment | Recipient: "+(r.recipient_name||"—"))
+  : (r.events?.venue||"—"),requester:metadataMap.get(String(r.delivery_id))?.requester_name || person(r.requested_by),department:metadataMap.get(String(r.delivery_id))?.requester_department,personnel:person(r.prepared_by),requisition:metadataMap.get(String(r.delivery_id))?.requisition_number || (r.requisition_id ? `#${r.requisition_id}` : "—"),releaseDate:r.release_date?.slice(0,10)||"",status:({Pending:"Pending Preparation",Prepared:"Ready for Release"})[r.delivery_status]||r.delivery_status,items:(r.delivery_items||[]).map(i=>({dbId:i.delivery_item_id,name:i.items?.item_name||"Unknown item",type:({1:"Consumable",2:"Equipment",3:"Rental Costume"})[i.items?.category_id]||"Item",requested:i.quantity_requested,prepared:i.quantity_prepared,released:i.quantity_released,used:i.quantity_used,returned:i.quantity_returned,condition:i.condition_after||i.condition_before||"—"}))}));
     const {data:queue,error:queueError}=await supabase.rpc("get_ready_event_requisitions");
     if(queueError) throw queueError;
     const ready=[];
@@ -384,7 +506,60 @@ const error = null;
     const submit=event.currentTarget.querySelector('[type="submit"]');
     eventBusy=true; submit.disabled=true;
     try {
-      const {data,error}=await supabase.rpc("prepare_delivery_from_requisition",{p_requisition_id:d.reqId,p_event_name:$("deliveryEventName").value.trim(),p_event_date:$("deliveryEventDate").value,p_venue:$("deliveryVenue").value.trim(),p_client_name:$("deliveryClientName").value.trim(),p_remarks:$("deliveryRemarks").value.trim()||null});
+      const type = $("deliveryPreparationType").value;
+
+      if (!["Event", "Replenishment"].includes(type)) {
+        throw new Error("Invalid preparation type.");
+      }
+
+      if (!event.currentTarget.checkValidity()) {
+        event.currentTarget.reportValidity();
+        return;
+      }
+
+      const isReplenishment = type === "Replenishment";
+
+      if (
+        isReplenishment &&
+        !d.items.every(i => i.type === "Consumable")
+      ) {
+        throw new Error(
+          "Replenishment supports consumable supplies only."
+        );
+      }
+
+      const rpc = isReplenishment
+        ? "prepare_replenishment_from_requisition"
+        : "prepare_delivery_from_requisition";
+
+      const args = isReplenishment
+        ? {
+            p_requisition_id: d.reqId,
+            p_recipient_name:
+              $("deliveryRecipientName").value.trim(),
+            p_issuance_date:
+              $("deliveryIssuanceDate").value,
+            p_purpose:
+              $("deliveryReplenishmentPurpose").value.trim(),
+            p_remarks:
+              $("deliveryRemarks").value.trim() || null
+          }
+        : {
+            p_requisition_id: d.reqId,
+            p_event_name:
+              $("deliveryEventName").value.trim(),
+            p_event_date:
+              $("deliveryEventDate").value,
+            p_venue:
+              $("deliveryVenue").value.trim(),
+            p_client_name:
+              $("deliveryClientName").value.trim(),
+            p_remarks:
+              $("deliveryRemarks").value.trim() || null
+          };
+
+      const { data, error } =
+        await supabase.rpc(rpc, args);
       if(error)throw error;
       if(!data?.success)throw new Error("Server did not confirm preparation.");
       $("createDeliveryModal").hidden=true; preparationTarget=null;
@@ -934,7 +1109,79 @@ document.addEventListener("click", async event => {
 
     footer.replaceChildren();
 
-    if (canManageSupplierReturns && ["Ordered", "Partially Received"].includes(status)) {
+    let hasRemainingQuantity = false;
+    let receivingCheckFailed = false;
+
+    try {
+        const orderItems = (await deliveryReadOrderItems())
+            .filter(item => String(item.po_id) === String(poId));
+
+        const { data: receipts, error: receiptError } =
+            await supabase
+                .from("goods_receipts")
+                .select("receipt_id, inspection_status")
+                .eq("po_id", poId);
+
+        if (receiptError) throw receiptError;
+
+        const receiptMap = new Map(
+            (receipts || []).map(r => [
+                String(r.receipt_id), r
+            ])
+        );
+
+        const committed = new Map();
+
+        if (receiptMap.size > 0) {
+            const { data: receiptItems, error: itemError } =
+                await supabase
+                    .from("goods_receipt_items")
+                    .select("receipt_id, po_item_id, quantity_received, quantity_accepted")
+                    .in("receipt_id", [...receiptMap.keys()]);
+
+            if (itemError) throw itemError;
+
+            for (const item of receiptItems || []) {
+                const receipt = receiptMap.get(
+                    String(item.receipt_id)
+                );
+
+                const quantity =
+                    receipt.inspection_status === "Completed"
+                        ? Number(item.quantity_accepted || 0)
+                        : Number(item.quantity_received || 0);
+
+                const key = String(item.po_item_id);
+
+                committed.set(
+                    key,
+                    (committed.get(key) || 0) + quantity
+                );
+            }
+        }
+
+        if (!orderItems.length) {
+            throw new Error("No purchase order items found.");
+        }
+
+        hasRemainingQuantity = orderItems.some(item =>
+            Number(item.quantity_ordered) >
+            (committed.get(String(item.po_item_id)) || 0)
+        );
+
+    } catch (error) {
+        receivingCheckFailed = true;
+        console.error("Receiving quantity check failed:", error);
+    }
+
+    if (title.textContent !== po.po_number) return;
+
+    if (
+        canManageSupplierReturns &&
+        !receivingCheckFailed &&
+        hasRemainingQuantity &&
+        ["Ordered", "Partially Received"].includes(status)
+    ) {
         const receiveButton = document.createElement("button");
         receiveButton.type = "button";
         receiveButton.className = "supplier-po-primary-btn";
@@ -943,7 +1190,11 @@ document.addEventListener("click", async event => {
         footer.appendChild(receiveButton);
     } else {
         const message = document.createElement("p");
-        message.textContent = canManageSupplierReturns ? "Fully received — view receiving history above." : "View only — receiving and inspection require authorization.";
+        message.textContent = receivingCheckFailed
+            ? "Unable to verify remaining quantities. Refresh and try again."
+            : canManageSupplierReturns
+                ? "No outstanding quantities to receive."
+                : "View only — receiving and inspection require authorization.";
         message.style.textAlign = "center";
         message.style.color = "#987b70";
         footer.appendChild(message);
@@ -979,6 +1230,10 @@ document.addEventListener("click", async event => {
 
             inspectButton.dataset.inspectReceipt =
                 String(pendingReceipts[0].receipt_id);
+
+            if (!receivingCheckFailed) {
+                footer.querySelectorAll("p").forEach(p => p.remove());
+            }
 
             footer.appendChild(inspectButton);
         }

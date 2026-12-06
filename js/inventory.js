@@ -3835,3 +3835,69 @@ if (document.readyState === "loading") {
 }
 
 /* PHASE 5.3 - CLEANUP */
+
+// ========================================
+// NON-ADMIN INVENTORY ACTION LAYOUT V2
+// ========================================
+
+function syncReadOnlyInventoryActions() {
+    if (!document.body.classList.contains("inventory-read-only")) {
+        return;
+    }
+
+    const tableBodies = [
+        "inventoryTableBody",
+        "equipmentTableBody",
+        "costumeTableBody"
+    ];
+
+    tableBodies.forEach(id => {
+        const tbody = document.getElementById(id);
+
+        if (!tbody) return;
+
+        tbody.querySelectorAll("tr").forEach(row => {
+            const viewButton = row.querySelector(
+                ".item-id-cell .view-item-btn"
+            );
+
+            const actionCell = row.querySelector(".cell-view");
+
+            if (viewButton && actionCell) {
+                actionCell.appendChild(viewButton);
+            }
+        });
+    });
+}
+
+function initializeReadOnlyInventoryLayout() {
+    const page = document.getElementById("inventoryPage");
+
+    if (!page) return;
+
+    const observer = new MutationObserver(() => {
+        syncReadOnlyInventoryActions();
+    });
+
+    observer.observe(page, {
+        childList: true,
+        subtree: true
+    });
+
+    observer.observe(document.body, {
+        attributes: true,
+        attributeFilter: ["class"]
+    });
+
+    syncReadOnlyInventoryActions();
+}
+
+if (document.readyState === "loading") {
+    document.addEventListener(
+        "DOMContentLoaded",
+        initializeReadOnlyInventoryLayout
+    );
+} else {
+    initializeReadOnlyInventoryLayout();
+}
+
