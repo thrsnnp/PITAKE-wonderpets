@@ -169,7 +169,7 @@
                         </h1>
 
                         <p class="delivery-description">
-                            Prepare, release, and track inventory assigned to photobooth events.
+                            Manage supplier receiving, replacements, event deliveries, and inventory movements.
                         </p>
                     </div>
                 </section>
@@ -187,13 +187,27 @@
 
     <button type="button"
             class="delivery-tab"
+            id="supplierReturnsTab"
+            role="tab"
+            aria-selected="false">
+        Supplier Returns
+    </button>
+
+    <button type="button"
+            class="delivery-tab"
             id="eventDeliveriesTab"
             role="tab"
             aria-selected="false">
         Event Deliveries
     </button>
-    <button type="button" class="delivery-tab" id="deliveryReportsTab" role="tab" aria-selected="false">Delivery Reports</button>
-    <button type="button" class="delivery-tab" id="supplierReturnsTab" role="tab" aria-selected="false">Supplier Returns</button>
+
+    <button type="button"
+            class="delivery-tab"
+            id="deliveryReportsTab"
+            role="tab"
+            aria-selected="false">
+        Supplier Reports
+    </button>
 
 </div>
 <!-- SUPPLIER RECEIVING SECTION -->
@@ -435,11 +449,11 @@
       <label>From <input type="date" id="reportFrom"></label>
       <label>To <input type="date" id="reportTo"></label>
       <label>Supplier <select id="reportSupplier"><option value="">All suppliers</option></select></label>
-      <button type="button" class="delivery-primary-btn" id="reportRefresh">Apply Filters</button>
+      
       <button type="button" class="delivery-primary-btn" id="reportCSV">Export CSV</button>
       <button type="button" class="delivery-primary-btn" id="reportPrint">Print Report</button>
     </div>
-    <p id="reportMessage" role="status" aria-live="polite">Select Delivery Reports to load records.</p>
+    <p id="reportMessage" role="status" aria-live="polite">Select Supplier Reports to load records.</p>
     <div class="report-stats">
       <article><span>Total Received</span><strong id="reportReceived">—</strong></article>
       <article><span>Total Accepted</span><strong id="reportAccepted">—</strong></article>
@@ -451,6 +465,11 @@
       <thead><tr><th>Receipt</th><th>Date</th><th>PO</th><th>Supplier</th><th>Product</th><th>Received</th><th>Accepted</th><th>Rejected</th><th>Inspection</th></tr></thead>
       <tbody id="reportRows"><tr><td colspan="9">Loading...</td></tr></tbody>
     </table></div>
+<div class="delivery-table-footer">
+    <span id="supplierReportCount">
+        Showing 0 receipt item records
+    </span>
+</div>
   </div>
 </section>
 
@@ -459,7 +478,7 @@
 <section id="supplierReturnsSection" class="delivery-panel" hidden>
  <div class="delivery-modal-body">
   <h2 class="font-display">Supplier Returns</h2>
-  <p>Track rejected inspected goods returned to suppliers. This does not change inventory.</p>
+  <p>Track rejected goods, supplier returns, and verified replacements.</p>
   <div class="report-stats" id="returnStats">
    <article><span>Pending</span><strong id="returnPending">—</strong></article>
    <article><span>Returned</span><strong id="returnReturned">—</strong></article>
@@ -472,7 +491,35 @@
    <label>Status <select id="supplierReturnStatusFilter"><option value="">All statuses</option><option>Pending</option><option>Returned</option><option>Awaiting Replacement</option><option>Completed</option></select></label>
   </div>
   <p id="supplierReturnsMessage" role="status" aria-live="polite"></p>
-  <div class="delivery-table-container"><table class="delivery-table"><thead><tr><th>Return</th><th>Receipt</th><th>Product</th><th>Quantity</th><th>Reason</th><th>Status</th><th>Action</th></tr></thead><tbody id="supplierReturnsRows"><tr><td colspan="7">Loading...</td></tr></tbody></table></div>
+  <div class="delivery-table-container">
+    <table class="delivery-table">
+        <thead>
+            <tr>
+                <th>Return</th>
+                <th>Receipt</th>
+                <th>Product</th>
+                <th>Quantity</th>
+                <th>Reason</th>
+                <th>Replacement Progress</th>
+                <th>Status</th>
+                <th>Action</th>
+            </tr>
+        </thead>
+        <tbody id="supplierReturnsRows">
+            <tr>
+                <td colspan="8" class="delivery-empty">
+                    Loading supplier returns...
+                </td>
+            </tr>
+        </tbody>
+    </table>
+</div>
+
+<div class="delivery-table-footer">
+    <span id="supplierReturnsCount">
+        Showing 0 supplier returns
+    </span>
+</div>
  </div>
 </section>
 <div id="supplierReturnModal" class="goods-receipt-overlay" hidden>

@@ -54,7 +54,11 @@ document.addEventListener("DOMContentLoaded", () => {
     return badge;
   }
 
+  /* EVENT DELIVERIES PAGINATION V1 */
+
   function refresh() {
+    populateRequesterFilter();
+
     const search = $("deliverySearch").value.toLowerCase().trim();
     const status = $("deliveryStatusFilter").value;
     const requester = $("deliveryRequesterFilter").value;
@@ -72,6 +76,20 @@ document.addEventListener("DOMContentLoaded", () => {
       );
     });
 
+    const pageRows = paginateDeliveryRecords(
+        "events",
+        filtered,
+        "deliveryCount",
+        "deliveries",
+        refresh,
+        JSON.stringify([
+            search,
+            status,
+            requester,
+            date
+        ])
+    );
+
     const body = $("deliveryTableBody");
     body.replaceChildren();
 
@@ -87,7 +105,7 @@ document.addEventListener("DOMContentLoaded", () => {
       body.appendChild(row);
     }
 
-    filtered.forEach((delivery) => {
+    pageRows.forEach((delivery) => {
       const row = document.createElement("tr");
 
       [
@@ -95,7 +113,7 @@ document.addEventListener("DOMContentLoaded", () => {
         delivery.event,
         formatDate(delivery.isoDate),
         delivery.requester,
-        `${delivery.items.length} line items`,
+        `${delivery.items.length} ${delivery.items.length === 1 ? "line item" : "line items"}`,
         formatDate(delivery.releaseDate)
       ].forEach((value) => {
         row.appendChild(make("td", value));
@@ -127,8 +145,7 @@ document.addEventListener("DOMContentLoaded", () => {
       body.appendChild(row);
     });
 
-    $("deliveryCount").textContent =
-      `Showing ${filtered.length} of ${deliveries.length} deliveries`;
+
 
     $("totalDeliveries").textContent = deliveries.length;
 
@@ -151,7 +168,6 @@ document.addEventListener("DOMContentLoaded", () => {
         delivery.status === "Partially Returned"
     ).length;
 
-    populateRequesterFilter();
   }
 
   function populateRequesterFilter() {
@@ -262,7 +278,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if(!delivery.reqId || !delivery.canPrepare) {footer.append(make("p","View only — no authorized workflow actions.","delivery-workflow-note"));return;}
     if(delivery.status==="Pending Preparation") action("Prepare Items",()=>advanceEvent(delivery,"prepare_event_delivery","Prepare all approved items? All shortages must be resolved."));
     else if(delivery.status==="Ready for Release") action("Release Items",()=>advanceEvent(delivery,"release_event_delivery","Release all prepared items? This deducts physical and reserved inventory."));
-    else if(canManageSupplierReturns && ["Released","Partially Returned"].includes(delivery.status)) {
+    else if(delivery.canPrepare && ["Released","Partially Returned"].includes(delivery.status)) {
       if(delivery.items.some(i=>i.type==="Consumable" && outstanding(i)>0)) action("Record Usage",()=>openUsage(delivery));
       if(delivery.items.some(i=>outstanding(i)>0)) action("Inspect Returns",()=>openReturns(delivery));
     }
@@ -271,7 +287,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const outstanding = i => Number(i.released)-Number(i.used)-Number(i.returned);
   async function reloadEvent(d) {try {await loadDeliveries(); if(!$('deliveryDetailsModal').hidden) showDetails(d.id);} catch(e){showLoadError(e); await deliveryMessage("Saved, but refresh failed. Reload the page: "+e.message);}}
   async function eventMutation(d, rpc, args, prompt, modal, retry) {
-    if(eventBusy || !d.reqId || (["prepare_event_delivery","release_event_delivery"].includes(rpc) ? !d.canPrepare : !canManageSupplierReturns)) return;
+    if(eventBusy || !d.reqId || !d.canPrepare) return;
     eventBusy=true; renderActions(d);
     const form=modal?$(modal).querySelector('form'):null;
     const controls=form?[...form.elements].filter(e=>!e.disabled):[]; controls.forEach(e=>e.disabled=true);
@@ -327,24 +343,36 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   async function loadDeliveries() {
     const rows = await fetchReportPages("event_deliveries", "delivery_id,delivery_number,delivery_status,requested_by,prepared_by,requisition_id,release_date,events(event_name,event_date,venue),delivery_items(delivery_item_id,quantity_requested,quantity_prepared,quantity_released,quantity_used,quantity_returned,condition_before,condition_after,items(item_name,category_id))", q => q.order("delivery_id", {ascending:false}));
-    const ids = [...new Set(rows.flatMap(r => [r.requested_by,r.prepared_by]).filter(Boolean))];
+    const metadata = await deliveryReadRPC("delivery_list_event_metadata");
+const metadataMap = new Map(metadata.map(m => [String(m.delivery_id), m]));
+const ids = [...new Set(rows.flatMap(r => [r.requested_by,r.prepared_by]).filter(Boolean))];
     const names = new Map();
     for(let i=0;i<ids.length;i+=100) {
       const {data,error} = await supabase.from("users").select("id,first_name,last_name").in("id",ids.slice(i,i+100));
       if(!error) for(const u of data||[]) names.set(u.id,[u.first_name,u.last_name].filter(Boolean).join(" "));
     }
     const person = id => id ? names.get(id)||"User (name unavailable)" : "—";
-    deliveries = rows.map(r => ({dbId:r.delivery_id,reqId:r.requisition_id,id:r.delivery_number,event:r.events?.event_name||"—",isoDate:r.events?.event_date||"",venue:r.events?.venue||"—",requester:person(r.requested_by),personnel:person(r.prepared_by),requisition:r.requisition_id ? `#${r.requisition_id}` : "—",releaseDate:r.release_date?.slice(0,10)||"",status:({Pending:"Pending Preparation",Prepared:"Ready for Release"})[r.delivery_status]||r.delivery_status,items:(r.delivery_items||[]).map(i=>({dbId:i.delivery_item_id,name:i.items?.item_name||"Unknown item",type:({1:"Consumable",2:"Equipment",3:"Rental Costume"})[i.items?.category_id]||"Item",requested:i.quantity_requested,prepared:i.quantity_prepared,released:i.quantity_released,used:i.quantity_used,returned:i.quantity_returned,condition:i.condition_after||i.condition_before||"—"}))}));
+    deliveries = rows.map(r => ({dbId:r.delivery_id,reqId:r.requisition_id,id:r.delivery_number,event:r.events?.event_name||"—",isoDate:r.events?.event_date||"",venue:r.events?.venue||"—",requester:metadataMap.get(String(r.delivery_id))?.requester_name || person(r.requested_by),department:metadataMap.get(String(r.delivery_id))?.requester_department,personnel:person(r.prepared_by),requisition:metadataMap.get(String(r.delivery_id))?.requisition_number || (r.requisition_id ? `#${r.requisition_id}` : "—"),releaseDate:r.release_date?.slice(0,10)||"",status:({Pending:"Pending Preparation",Prepared:"Ready for Release"})[r.delivery_status]||r.delivery_status,items:(r.delivery_items||[]).map(i=>({dbId:i.delivery_item_id,name:i.items?.item_name||"Unknown item",type:({1:"Consumable",2:"Equipment",3:"Rental Costume"})[i.items?.category_id]||"Item",requested:i.quantity_requested,prepared:i.quantity_prepared,released:i.quantity_released,used:i.quantity_used,returned:i.quantity_returned,condition:i.condition_after||i.condition_before||"—"}))}));
     const {data:queue,error:queueError}=await supabase.rpc("get_ready_event_requisitions");
     if(queueError) throw queueError;
     const ready=[];
+const readyItems = await deliveryReadRPC("delivery_list_ready_requisition_items");
     for(const r of queue||[]){
-      const {data:lines,error}=await supabase.from("requisition_items").select("approved_quantity,items(item_name,category_id)").eq("requisition_id",r.requisition_id);
+      const lines = readyItems
+    .filter(i => String(i.requisition_id) === String(r.requisition_id))
+    .map(i => ({
+        approved_quantity: i.approved_quantity,
+        items: {
+            item_name: i.item_name,
+            category_id: i.category_id
+        }
+    }));
+const error = null;
       const items=(lines||[]).map(i=>({name:i.items?.item_name||"Unknown item",type:({1:"Consumable",2:"Equipment",3:"Rental Costume"})[i.items?.category_id]||"Item",requested:i.approved_quantity,prepared:0,released:0,used:0,returned:0,condition:"Reserved"}));
       const complete=!error && items.length===Number(r.total_items) && items.reduce((s,i)=>s+Number(i.requested),0)===Number(r.total_quantity);
       ready.push({queue:true,reqId:r.requisition_id,id:r.requisition_number,requisition:r.requisition_number,event:r.purpose||"Approved requisition",isoDate:"",venue:"Event details not yet recorded",requester:r.requester_name,department:r.department,personnel:"—",releaseDate:"",status:"Ready for Preparation",canPrepare:r.can_prepare&&complete,items:complete?items:[]});
     }
-    for(const d of deliveries){if(!d.reqId)continue;const {data,error}=await supabase.rpc("can_manage_event_delivery",{p_requisition_id:d.reqId});d.canPrepare=!error&&data===true;}
+    for(const d of deliveries){d.canPrepare=metadataMap.get(String(d.dbId))?.can_manage===true;}
     deliveries=[...ready,...deliveries];
     refresh();
   }
@@ -394,7 +422,14 @@ document.addEventListener("DOMContentLoaded", () => {
         name: name || user.email || "User"
       };
 
-      canManageSupplierReturns = profile?.is_active === true && profile.role === "Admin";
+      canManageSupplierReturns = profile?.is_active === true && (
+          profile.role === "Admin" ||
+          profile.role === "Head Manager" ||
+          (
+            profile.role === "Department Staff" &&
+            profile.department === "Operational"
+          )
+      );
       if (document.getElementById("newSupplierReturn")) document.getElementById("newSupplierReturn").hidden = !canManageSupplierReturns;
       $("userName").textContent = currentUser.name;
       $("userRole").textContent = profile?.role || "User";
@@ -618,64 +653,18 @@ async function loadSupplierPurchaseOrders() {
     `;
 
     try {
-        const { data, error } = await supabase
-            .from("purchase_orders")
-            .select("*")
-            .eq("approval_status", "Approved")
-            .in("purchase_status", [
-                "Ordered",
-                "Partially Received",
-                "Fully Received"
-            ])
-            .order("po_id", { ascending: false });
+        const data = await deliveryReadRPC("delivery_list_purchase_orders");
 
-        if (error) throw error;
-
-supplierPurchaseOrders = data || [];
-
-// Retrieve supplier names
-const supplierIds = [
-    ...new Set(
-        supplierPurchaseOrders
-            .map(po => po.supplier_id)
-            .filter(id => id != null)
-    )
-];
-
-if (supplierIds.length > 0) {
-    const { data: suppliers, error: supplierError } =
-        await supabase
-            .from("suppliers")
-            .select("*")
-            .in("supplier_id", supplierIds);
-
-    if (supplierError) throw supplierError;
-
-    const supplierMap = new Map(
-        (suppliers || []).map(supplier => [
-            supplier.supplier_id,
-            supplier.supplier_name
-        ])
-    );
-
-    supplierPurchaseOrders = supplierPurchaseOrders.map(po => ({
-        ...po,
-        supplier_name:
-            supplierMap.get(po.supplier_id) ||
-            `Supplier #${po.supplier_id}`
-    }));
-}
+supplierPurchaseOrders = data.filter(po =>
+    ["Ordered", "Partially Received", "Fully Received"]
+        .includes(po.purchase_status)
+);
 // Retrieve ordered item quantities for each purchase order
 const poIds = supplierPurchaseOrders.map(po => po.po_id);
 
 if (poIds.length > 0) {
-    const { data: orderItems, error: itemsError } =
-        await supabase
-            .from("purchase_order_items")
-            .select("po_id, quantity_ordered")
-            .in("po_id", poIds);
-
-    if (itemsError) throw itemsError;
+    const orderItems = (await deliveryReadOrderItems())
+    .filter(item => poIds.includes(item.po_id));
 
     const quantityMap = new Map();
 
@@ -763,10 +752,14 @@ function renderSupplierPurchaseOrders() {
         return matchesSearch && matchesStatus && matchesPending;
     });
 
-    if (countLabel) {
-        countLabel.textContent =
-            `Showing ${filtered.length} of ${supplierPurchaseOrders.length} purchase orders`;
-    }
+    const pageRows = paginateDeliveryRecords(
+        "receiving",
+        filtered,
+        "supplierReceivingCount",
+        "purchase orders",
+        renderSupplierPurchaseOrders,
+        JSON.stringify([search, status, receivingPendingOnly])
+    );
 
     if (filtered.length === 0) {
         tableBody.innerHTML = `
@@ -779,7 +772,7 @@ function renderSupplierPurchaseOrders() {
         return;
     }
 
-    tableBody.innerHTML = filtered.map(po => {
+    tableBody.innerHTML = pageRows.map(po => {
         const date = po.purchase_date
             ? new Date(`${po.purchase_date}T00:00:00`)
                 .toLocaleDateString("en-PH")
@@ -804,7 +797,7 @@ function renderSupplierPurchaseOrders() {
                 <td>PO-${po.po_id}</td>
 <td>${po.supplier_name || "—"}</td>
                 <td>${date}</td>
-                <td>${po.total_items ?? 0} units</td>
+                <td>${po.total_items ?? 0} ${Number(po.total_items) === 1 ? "unit" : "units"}</td>
                 <td>${amount}</td>
                 <td>
                     <span class="delivery-status ${statusClass}">
@@ -892,7 +885,7 @@ document.addEventListener("click", async event => {
     const fields = [
         ["Supplier", po.supplier_name || "—"],
         ["Purchase Date", po.purchase_date || "—"],
-        ["Ordered Units", `${po.total_items ?? 0} units`],
+        ["Ordered Units", `${po.total_items ?? 0} ${Number(po.total_items) === 1 ? "unit" : "units"}`],
         ["Purchase Status", status]
     ];
 
@@ -941,7 +934,7 @@ document.addEventListener("click", async event => {
 
     footer.replaceChildren();
 
-    if (status === "Ordered" || status === "Partially Received") {
+    if (canManageSupplierReturns && ["Ordered", "Partially Received"].includes(status)) {
         const receiveButton = document.createElement("button");
         receiveButton.type = "button";
         receiveButton.className = "supplier-po-primary-btn";
@@ -950,7 +943,7 @@ document.addEventListener("click", async event => {
         footer.appendChild(receiveButton);
     } else {
         const message = document.createElement("p");
-        message.textContent = "Fully received — view receiving history above.";
+        message.textContent = canManageSupplierReturns ? "Fully received — view receiving history above." : "View only — receiving and inspection require authorization.";
         message.style.textAlign = "center";
         message.style.color = "#987b70";
         footer.appendChild(message);
@@ -976,7 +969,7 @@ document.addEventListener("click", async event => {
         // Avoid updating the drawer if another PO was selected
         if (overlay.hidden || title.textContent !== po.po_number) return;
 
-        if (pendingReceipts?.length) {
+        if (canManageSupplierReturns && pendingReceipts?.length) {
             const inspectButton = document.createElement("button");
 
             inspectButton.type = "button";
@@ -1012,11 +1005,10 @@ document.addEventListener("click", async event => {
                 const { data, error } = await supabase
                     .from("goods_receipt_items")
                     .select(`receipt_id, quantity_received, quantity_accepted, quantity_rejected,
-                        condition, rejection_reason,
-                        purchase_order_items (quantity_ordered, items (item_name))`)
+                        condition, rejection_reason, po_item_id`)
                     .in("receipt_id", receiptIds);
                 if (error) throw error;
-                historyItems = data || [];
+                historyItems = await deliveryAttachOrderItems(data || []);
             }
             if (overlay.hidden || title.textContent !== po.po_number) return;
             historyContainer.replaceChildren();
@@ -1071,18 +1063,8 @@ document.addEventListener("click", async event => {
     const productList = document.getElementById("supplierPOProductList");
 
     try {
-        const { data, error } = await supabase
-            .from("purchase_order_items")
-            .select(`
-                po_item_id,
-                quantity_ordered,
-                unit_cost,
-                subtotal,
-                items (item_name)
-            `)
-            .eq("po_id", poId);
-
-        if (error) throw error;
+        const data = (await deliveryReadOrderItems())
+    .filter(item => String(item.po_id) === String(poId));
 
         // Prevent older requests from overwriting a newly selected PO
         if (overlay.hidden || title.textContent !== po.po_number) return;
@@ -1108,10 +1090,10 @@ document.addEventListener("click", async event => {
 
             meta.className = "supplier-po-product-meta";
             meta.textContent =
-                `Quantity: ${item.quantity_ordered} · Unit cost: ${money(item.unit_cost)}`;
+                `Quantity: ${item.quantity_ordered}`;
 
             total.className = "supplier-po-product-total";
-            total.textContent = money(item.subtotal);
+            total.textContent = "";
 
             info.append(name, meta);
             card.append(info, total);
@@ -1140,12 +1122,8 @@ async function loadGoodsReceiptItems(poId) {
     if (submitButton) submitButton.disabled = true;
 
     try {
-        const { data: poItems, error: poError } = await supabase
-            .from("purchase_order_items")
-            .select("po_item_id, item_id, quantity_ordered, items(item_name)")
-            .eq("po_id", poId)
-            .order("po_item_id");
-        if (poError) throw poError;
+        const poItems = (await deliveryReadOrderItems())
+    .filter(item => String(item.po_id) === String(poId));
         if (!poItems?.length) {
             container.textContent = "No products found for this purchase order.";
             return;
@@ -1505,12 +1483,7 @@ document.addEventListener("click", async (event) => {
             await supabase
                 .from("goods_receipt_items")
                 .select(`
-                    receipt_item_id,
-                    quantity_received,
-                    purchase_order_items (
-                        quantity_ordered,
-                        items (item_name)
-                    )
+                    receipt_item_id, quantity_received, po_item_id
                 `)
                 .eq("receipt_id", receiptId);
 
@@ -1523,7 +1496,7 @@ document.addEventListener("click", async (event) => {
         openGoodsInspectionModal({
             receipt_id: receipt.receipt_id,
             receipt_number: receipt.receipt_number,
-            items: receiptItems.map(item => ({
+            items: (await deliveryAttachOrderItems(receiptItems)).map(item => ({
                 receipt_item_id: item.receipt_item_id,
                 quantity_received: Number(item.quantity_received),
                 quantity_ordered: Number(item.purchase_order_items?.quantity_ordered ?? 0),
@@ -1640,9 +1613,42 @@ async function fetchReportPages(table, columns, configure = q => q) {
 }
 
 async function loadDeliveryReports() {
-    if (reportLoading) return;
+    if (reportLoading) {
+        reportReloadPending = true;
+        return;
+    }
+
+    clearTimeout(reportFilterTimer);
+    reportReloadPending = false;
     reportLoading = true;
+    reportDataReady = false;
+    reportExportRows = [];
+
+    setReportExportEnabled(false);
+
     const message = reportNode("reportMessage");
+
+    renderSupplierReportTable([], "Loading supplier reports...");
+
+    paginateDeliveryRecords(
+        "reports",
+        [],
+        "supplierReportCount",
+        "receipt item records",
+        renderSupplierReportPage,
+        "loading"
+    );
+
+    for (const id of [
+        "reportReceived",
+        "reportAccepted",
+        "reportRejected",
+        "reportOutstanding"
+    ]) {
+        if (reportNode(id)) {
+            reportNode(id).textContent = "-";
+        }
+    }
     const refresh = reportNode("reportRefresh");
     if (refresh) refresh.disabled = true;
     if (message) message.textContent = "Loading delivery reports...";
@@ -1651,10 +1657,16 @@ async function loadDeliveryReports() {
         const to = reportNode("reportTo")?.value || "";
         const supplierFilter = reportNode("reportSupplier")?.value || "";
         if (from && to && from > to) throw new Error("From date must be on or before To date.");
-        const [orders, suppliers] = await Promise.all([
-            fetchReportPages("purchase_orders", "po_id, po_number, supplier_id, approval_status", q => q.eq("approval_status", "Approved")),
-            fetchReportPages("suppliers", "supplier_id, supplier_name")
-        ]);
+        const orders = await deliveryReadRPC("delivery_list_purchase_orders");
+const suppliers = [...new Map(
+    orders.map(o => [
+        String(o.supplier_id),
+        {
+            supplier_id: o.supplier_id,
+            supplier_name: o.supplier_name
+        }
+    ])
+).values()];
         const supplierMap = new Map(suppliers.map(s => [String(s.supplier_id), s.supplier_name]));
         const supplierSelect = reportNode("reportSupplier");
         if (supplierSelect) {
@@ -1670,7 +1682,7 @@ async function loadDeliveryReports() {
         let orderItems = [], receipts = [], receiptItems = [];
         if (poIds.length) {
             // Fetch all order lines, even outside the report date range, for accurate outstanding balances.
-            orderItems = await fetchReportPages("purchase_order_items", "po_item_id, po_id, quantity_ordered, item_id", q => q.in("po_id", poIds));
+            orderItems = (await deliveryReadOrderItems()).filter(i => poIds.includes(i.po_id));
             receipts = await fetchReportPages("goods_receipts", "receipt_id, receipt_number, po_id, received_date, inspection_status", q => q.in("po_id", poIds));
             if (receipts.length) {
                 receiptItems = await fetchReportPages("goods_receipt_items", "receipt_id, po_item_id, quantity_received, quantity_accepted, quantity_rejected", q => q.in("receipt_id", receipts.map(r => r.receipt_id)));
@@ -1716,31 +1728,61 @@ async function loadDeliveryReports() {
         set("reportAccepted", rows.reduce((n,r) => n+r.accepted,0));
         set("reportRejected", rows.reduce((n,r) => n+r.rejected,0));
         set("reportOutstanding", outstanding);
-        const body = reportNode("reportRows");
-        if (body) {
-            body.replaceChildren();
-            if (!rows.length) {
-                const tr = body.insertRow(); const td = tr.insertCell();
-                td.colSpan = 9; td.textContent = "No delivery records match these filters.";
-            }
-            for (const row of rows) {
-                const tr = body.insertRow();
-                [row.receipt,row.date,row.po,row.supplier,row.product,row.received,row.accepted,row.rejected,row.inspection]
-                    .forEach(value => { const td = tr.insertCell(); td.textContent = reportText(value); });
-            }
+        reportAppliedFilter = JSON.stringify([
+            from,
+            to,
+            supplierFilter
+        ]);
+
+        reportAppliedDescription =
+            `Receipt dates: ${from || "Any"} to ${to || "Any"} | ` +
+            `Supplier: ${supplierFilter
+                ? supplierMap.get(String(supplierFilter)) || supplierFilter
+                : "All suppliers"}`;
+
+        reportDataReady = true;
+
+        renderSupplierReportPage();
+
+        if (message) {
+            message.textContent = reportAppliedDescription;
         }
-        if (message) message.textContent = `Showing ${rows.length} receipt item record${rows.length === 1 ? "" : "s"}.`;
     } catch (error) {
         console.error("Delivery reports error:", error);
         reportExportRows = [];
+        reportDataReady = false;
+
+        renderSupplierReportTable(
+            [],
+            "Unable to load supplier reports."
+        );
+
+        if (reportNode("supplierReportCount")) {
+            reportNode("supplierReportCount").textContent =
+                "Records unavailable";
+        }
         if (message) message.textContent = `Unable to load report: ${error.message || error}`;
     } finally {
         reportLoading = false;
         if (refresh) refresh.disabled = false;
+
+        if (reportReloadPending) {
+            reportReloadPending = false;
+            reportDataReady = false;
+
+            setReportExportEnabled(false);
+            scheduleSupplierReportRefresh();
+        } else {
+            setReportExportEnabled(
+                reportDataReady && reportExportRows.length > 0
+            );
+        }
     }
 }
 
 function exportSupplierReportCSV() {
+    if (reportLoading || !reportDataReady ||
+        !reportExportRows.length) return;
     const fields = ["receipt","date","po","supplier","product","received","accepted","rejected","inspection"];
     const escapeCSV = value => '"' + reportText(value).replace(/"/g, '""') + '"';
     const csv = [fields.map(escapeCSV).join(","), ...reportExportRows.map(row => fields.map(key => escapeCSV(row[key])).join(","))].join("\r\n");
@@ -1751,9 +1793,18 @@ function exportSupplierReportCSV() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 document.addEventListener("DOMContentLoaded", () => {
-    reportNode("reportRefresh")?.addEventListener("click", loadDeliveryReports);
+    for (const id of [
+        "reportFrom",
+        "reportTo",
+        "reportSupplier"
+    ]) {
+        reportNode(id)?.addEventListener(
+            "change",
+            scheduleSupplierReportRefresh
+        );
+    }
     reportNode("reportCSV")?.addEventListener("click", exportSupplierReportCSV);
-    reportNode("reportPrint")?.addEventListener("click", () => window.print());
+    reportNode("reportPrint")?.addEventListener("click", printFullSupplierReport);
 });
 
 
@@ -1767,37 +1818,286 @@ let srBusy = false;
 let srLoadToken = 0;
 const srEsc = v => String(v ?? "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
+/* SUPPLIER RETURNS UI V2 */
+
+let srTableLoadVersion = 0;
+let srTableLoading = false;
+let srTableLoaded = false;
+
 async function loadSupplierReturns() {
+    const token = ++srTableLoadVersion;
     const msg = srEl("supplierReturnsMessage");
+    const refresh = srEl("refreshSupplierReturns");
+    const rows = srEl("supplierReturnsRows");
+
+    srTableLoading = true;
+    srTableLoaded = false;
+
+    if (refresh) refresh.disabled = true;
     if (msg) msg.textContent = "Loading supplier returns...";
+
+    if (rows) {
+        rows.innerHTML = `
+            <tr>
+                <td colspan="8" class="delivery-empty">
+                    Loading supplier returns...
+                </td>
+            </tr>
+        `;
+    }
+
+    paginateDeliveryRecords(
+        "returns",
+        [],
+        "supplierReturnsCount",
+        "supplier returns",
+        renderSupplierReturns,
+        "loading"
+    );
+
     try {
-        const {data, error} = await supabase.from("supplier_returns")
-            .select("return_id, return_number, receipt_item_id, quantity_returned, reason, status, remarks, created_at, goods_receipt_items (receipt_id, purchase_order_items (items (item_name)))")
-            .order("return_id", {ascending:false});
-        if (error) throw error;
-        srReturns = data || [];
+        const data = await fetchReportPages(
+            "supplier_returns",
+            "return_id, return_number, receipt_item_id, " +
+            "quantity_returned, reason, status, remarks, created_at, " +
+            "goods_receipt_items (receipt_id, po_item_id, " +
+            "goods_receipts (receipt_number))",
+            q => q.order("return_id", {ascending:false})
+        );
+
+        const returnOrderItems = await deliveryReadOrderItems();
+const returnOrderMap = new Map(
+    returnOrderItems.map(i => [String(i.po_item_id), i])
+);
+for (const row of data) {
+    if (row.goods_receipt_items) {
+        row.goods_receipt_items.purchase_order_items =
+            returnOrderMap.get(String(row.goods_receipt_items.po_item_id)) || null;
+    }
+}
+
+const totals = new Map();
+        const ids = data.map(row => row.return_id);
+
+        let progressAvailable = true;
+
+        try {
+            for (let i = 0; i < ids.length; i += 100) {
+                const batch = ids.slice(i, i + 100);
+
+                const replacements = await fetchReportPages(
+                    "supplier_return_replacements",
+                    "replacement_id, return_id, quantity_replaced",
+                    q => q.in("return_id", batch)
+                          .order("replacement_id")
+                );
+
+                for (const replacement of replacements) {
+                    const key = String(replacement.return_id);
+
+                    totals.set(
+                        key,
+                        (totals.get(key) || 0) +
+                        Number(replacement.quantity_replaced)
+                    );
+                }
+            }
+        } catch (progressError) {
+            progressAvailable = false;
+
+            console.error(
+                "Unable to load replacement progress:",
+                progressError
+            );
+        }
+
+        if (token !== srTableLoadVersion) return;
+
+        srReturns = data.map(row => ({
+            ...row,
+            verified_quantity: progressAvailable
+                ? totals.get(String(row.return_id)) || 0
+                : null
+        }));
+
+        srTableLoading = false;
+        srTableLoaded = true;
+
         renderSupplierReturns();
-        if (msg) msg.textContent = `${srReturns.length} supplier return record(s).`;
-    } catch(e) {
-        console.error("Supplier returns:",e);
-        if (msg) msg.textContent = `Unable to load returns: ${e.message}. Run the supplied SQL first.`;
+
+        if (msg) {
+            msg.textContent = progressAvailable
+                ? ""
+                : "Replacement progress is currently unavailable.";
+        }
+
+    } catch (error) {
+        if (token !== srTableLoadVersion) return;
+
+        srReturns = [];
+        srTableLoaded = false;
+
+        console.error("Supplier returns:", error);
+
+        if (msg) {
+            msg.textContent =
+                `Unable to load supplier returns: ${error.message}`;
+        }
+
+        if (rows) {
+            rows.innerHTML = `
+                <tr>
+                    <td colspan="8" class="delivery-empty">
+                        Unable to load supplier returns.
+                    </td>
+                </tr>
+            `;
+        }
+
+        for (const id of [
+            "returnPending",
+            "returnReturned",
+            "returnAwaiting",
+            "returnCompleted"
+        ]) {
+            if (srEl(id)) srEl(id).textContent = "-";
+        }
+
+        if (srEl("supplierReturnsCount")) {
+            srEl("supplierReturnsCount").textContent =
+                "Records unavailable";
+        }
+
+    } finally {
+        if (token === srTableLoadVersion) {
+            srTableLoading = false;
+            if (refresh) refresh.disabled = false;
+        }
     }
 }
 function renderSupplierReturns() {
+    if (srTableLoading || !srTableLoaded) return;
     const filter = srEl("supplierReturnStatusFilter")?.value || "";
     const rows = srEl("supplierReturnsRows");
     if (!rows) return;
     for (const [id, status] of [["returnPending","Pending"],["returnReturned","Returned"],["returnAwaiting","Awaiting Replacement"],["returnCompleted","Completed"]]) {
         if (srEl(id)) srEl(id).textContent = srReturns.filter(r=>r.status===status).length;
     }
-    const visible = srReturns.filter(r=>!filter || r.status===filter);
+    const filtered = srReturns.filter(
+        r => !filter || r.status === filter
+    );
+
+    const visible = paginateDeliveryRecords(
+        "returns",
+        filtered,
+        "supplierReturnsCount",
+        "supplier returns",
+        renderSupplierReturns,
+        filter
+    );
     rows.replaceChildren();
-    if (!visible.length) { const tr=document.createElement('tr'); const td=document.createElement('td'); td.colSpan=7;td.textContent='No supplier returns found.';tr.append(td);rows.append(tr);return; }
+    if (!visible.length) { const tr=document.createElement('tr'); const td=document.createElement('td'); td.colSpan=8;td.className='delivery-empty';td.textContent='No supplier returns found.';tr.append(td);rows.append(tr);return; }
     for (const r of visible) {
         const tr=document.createElement('tr');
         const item = r.goods_receipt_items;
-        const values=[r.return_number, item?.receipt_id ?? '—', item?.purchase_order_items?.items?.item_name ?? '—',r.quantity_returned,r.reason,r.status];
-        for (const v of values) { const td=document.createElement('td');td.textContent=String(v ?? '—');tr.append(td); }
+        const values = [
+            r.return_number,
+            item?.goods_receipts?.receipt_number ||
+                (item?.receipt_id
+                    ? `Receipt #${item.receipt_id}`
+                    : "\u2014"),
+            item?.purchase_order_items?.items?.item_name,
+            r.quantity_returned,
+            r.reason
+        ];
+
+        for (const value of values) {
+            const td = document.createElement("td");
+            td.textContent = String(value ?? "\u2014");
+            tr.append(td);
+        }
+
+        // Replacement progress from actual verification records.
+        const progressCell = document.createElement("td");
+        const progress = document.createElement("div");
+
+        progress.className = "delivery-replacement-progress";
+
+        const label = document.createElement("span");
+        label.className = "delivery-progress-label";
+
+        const returned = Number(r.quantity_returned);
+        const verified = r.verified_quantity;
+
+        if (verified === null) {
+            label.textContent = "Unavailable";
+            progress.append(label);
+        } else {
+            const outstanding = returned - verified;
+
+            const consistent =
+                Number.isSafeInteger(verified) &&
+                Number.isSafeInteger(returned) &&
+                returned > 0 &&
+                verified >= 0 &&
+                verified <= returned &&
+                (r.status !== "Completed" ||
+                    outstanding === 0);
+
+            if (!consistent) {
+                label.textContent = "Needs verification";
+                label.classList.add("progress-warning");
+                progress.append(label);
+            } else {
+                label.textContent =
+                    `${verified}/${returned} verified`;
+
+                const track = document.createElement("div");
+                track.className = "delivery-progress-track";
+
+                const fill = document.createElement("div");
+                fill.className = "delivery-progress-fill";
+
+                fill.style.width =
+                    `${verified / returned * 100}%`;
+
+                track.append(fill);
+
+                const note = document.createElement("span");
+                note.className = "delivery-progress-note";
+                note.textContent = `${outstanding} outstanding`;
+
+                if (outstanding > 0) {
+                    label.classList.add("progress-warning");
+                }
+
+                progress.append(label, track, note);
+            }
+        }
+
+        progressCell.append(progress);
+        tr.append(progressCell);
+
+        // Inventory-style status badge.
+        const statusCell = document.createElement("td");
+        const badge = document.createElement("span");
+
+        const statusClasses = {
+            "Pending": "delivery-status-pending",
+            "Returned": "delivery-status-returned",
+            "Awaiting Replacement":
+                "delivery-status-awaiting-replacement",
+            "Completed": "delivery-status-completed"
+        };
+
+        badge.className =
+            "delivery-status " +
+            (statusClasses[r.status] || "");
+
+        badge.textContent = r.status || "Unknown";
+
+        statusCell.append(badge);
+        tr.append(statusCell);
         const action=document.createElement('td');
         const next = {'Pending':'Returned','Returned':'Awaiting Replacement'}[r.status];
 
@@ -1852,13 +2152,13 @@ async function openSupplierReturnForm() {
     msg.textContent='Loading eligible rejected items...';
     try {
         const [data, existing] = await Promise.all([
-          fetchReportPages('goods_receipt_items', 'receipt_item_id, receipt_id, quantity_rejected, purchase_order_items (items (item_name)), goods_receipts!inner (inspection_status, receipt_number)', q=>q.gt('quantity_rejected',0).eq('goods_receipts.inspection_status','Completed').order('receipt_item_id')),
+          fetchReportPages('goods_receipt_items', 'receipt_item_id, receipt_id, quantity_rejected, po_item_id, goods_receipts!inner (inspection_status, receipt_number)', q=>q.gt('quantity_rejected',0).eq('goods_receipts.inspection_status','Completed').order('receipt_item_id')),
           fetchReportPages('supplier_returns','receipt_item_id,quantity_returned',q=>q.order('return_id'))
         ]);
         if(token !== srLoadToken)return;
         const totals=new Map();
         for(const r of existing||[])totals.set(String(r.receipt_item_id),(totals.get(String(r.receipt_item_id))||0)+Number(r.quantity_returned));
-        srRejected=(data||[]).map(r=>({...r, available:Math.max(0,Number(r.quantity_rejected)- (totals.get(String(r.receipt_item_id))||0))})).filter(r=>r.available>0);
+        srRejected=(await deliveryAttachOrderItems(data||[])).map(r=>({...r, available:Math.max(0,Number(r.quantity_rejected)- (totals.get(String(r.receipt_item_id))||0))})).filter(r=>r.available>0);
         const sel=srEl('returnRejectedItem');sel.replaceChildren();
         if(!srRejected.length)sel.add(new Option('No eligible rejected items',''));
         for(const r of srRejected)sel.add(new Option(`${r.goods_receipts?.receipt_number || `Receipt ${r.receipt_id}`} — ${r.purchase_order_items?.items?.item_name || 'Product'} (${r.available} available)`,String(r.receipt_item_id)));
@@ -2365,3 +2665,404 @@ document.addEventListener('DOMContentLoaded', () => {
     replacementEl('supplierReplacementForm')
         ?.addEventListener('submit', submitSupplierReplacement);
 });
+
+
+/* ==========================================
+   DELIVERY PAGINATION ENGINE V1
+   ========================================== */
+
+const deliveryPaginationState = new Map();
+const DELIVERY_PAGE_SIZE = 10;
+
+function paginateDeliveryRecords(
+    key,
+    records,
+    countId,
+    recordLabel,
+    render,
+    filterKey = ""
+) {
+    let state = deliveryPaginationState.get(key);
+
+    if (!state || state.filterKey !== filterKey) {
+        state = {
+            page: 1,
+            filterKey
+        };
+
+        deliveryPaginationState.set(key, state);
+    }
+
+    const total = records.length;
+    const totalPages = Math.max(
+        1,
+        Math.ceil(total / DELIVERY_PAGE_SIZE)
+    );
+
+    state.page = Math.max(
+        1,
+        Math.min(state.page, totalPages)
+    );
+
+    const start = (state.page - 1) * DELIVERY_PAGE_SIZE;
+    const end = Math.min(start + DELIVERY_PAGE_SIZE, total);
+
+    const countLabel = document.getElementById(countId);
+
+    if (countLabel) {
+        countLabel.textContent = total
+            ? `Showing ${start + 1}-${end} of ${total} ${recordLabel}`
+            : `Showing 0 of 0 ${recordLabel}`;
+
+        const footer = countLabel.closest(".delivery-table-footer")
+            || countLabel.parentElement;
+
+        footer.classList.add("delivery-pagination");
+
+        let buttons = document.getElementById(
+            `deliveryPagination-${key}`
+        );
+
+        if (!buttons) {
+            buttons = document.createElement("div");
+            buttons.id = `deliveryPagination-${key}`;
+            buttons.className = "delivery-page-buttons";
+            buttons.setAttribute("role", "group");
+            buttons.setAttribute("aria-label", "Table pagination");
+
+            footer.appendChild(buttons);
+        }
+
+        buttons.replaceChildren();
+
+        const addButton = (
+            label,
+            targetPage,
+            disabled = false,
+            active = false
+        ) => {
+            const button = document.createElement("button");
+
+            button.type = "button";
+            button.className = "delivery-page-btn";
+            button.textContent = label;
+            button.disabled = disabled;
+
+            if (active) {
+                button.classList.add("active");
+                button.setAttribute("aria-current", "page");
+            }
+
+            button.addEventListener("click", () => {
+                state.page = targetPage;
+                render();
+            });
+
+            buttons.appendChild(button);
+        };
+
+        addButton(
+            "Previous",
+            state.page - 1,
+            state.page === 1
+        );
+
+        const visiblePages = [...new Set([
+            1,
+            state.page - 2,
+            state.page - 1,
+            state.page,
+            state.page + 1,
+            state.page + 2,
+            totalPages
+        ])]
+            .filter(page => page >= 1 && page <= totalPages)
+            .sort((a, b) => a - b);
+
+        let previousPage = 0;
+
+        visiblePages.forEach(page => {
+            if (previousPage && page - previousPage > 1) {
+                const dots = document.createElement("span");
+                dots.textContent = "...";
+                buttons.appendChild(dots);
+            }
+
+            addButton(
+                String(page),
+                page,
+                false,
+                page === state.page
+            );
+
+            previousPage = page;
+        });
+
+        addButton(
+            "Next",
+            state.page + 1,
+            state.page === totalPages
+        );
+    }
+
+    return records.slice(start, end);
+}
+
+
+/* ==========================================
+   SUPPLIER REPORT PAGINATION V1
+   ========================================== */
+
+let reportDataReady = false;
+let reportAppliedFilter = "";
+let reportAppliedDescription = "";
+let reportPrinting = false;
+
+function setReportExportEnabled(enabled) {
+    for (const id of ["reportCSV", "reportPrint"]) {
+        const button = reportNode(id);
+
+        if (button) button.disabled = !enabled;
+    }
+}
+
+function renderSupplierReportTable(
+    records,
+    emptyMessage = "No delivery records match these filters."
+) {
+    const body = reportNode("reportRows");
+
+    if (!body) return;
+
+    body.replaceChildren();
+
+    if (!records.length) {
+        const tr = body.insertRow();
+        const td = tr.insertCell();
+
+        td.colSpan = 9;
+        td.className = "delivery-empty";
+        td.textContent = emptyMessage;
+
+        return;
+    }
+
+    for (const row of records) {
+        const tr = body.insertRow();
+
+        const values = [
+            row.receipt,
+            row.date,
+            row.po,
+            row.supplier,
+            row.product,
+            row.received,
+            row.accepted,
+            row.rejected
+        ];
+
+        values.forEach(value => {
+            const td = tr.insertCell();
+            td.textContent = reportText(value);
+        });
+
+        const statusCell = tr.insertCell();
+        const badge = document.createElement("span");
+
+        badge.className = "delivery-status";
+
+        const classes = {
+            "Completed": "delivery-status-completed",
+            "Pending": "delivery-status-pending"
+        };
+
+        if (classes[row.inspection]) {
+            badge.classList.add(classes[row.inspection]);
+        }
+
+        badge.textContent = row.inspection || "Unknown";
+
+        statusCell.append(badge);
+    }
+}
+
+function renderSupplierReportPage() {
+    if (!reportDataReady || reportPrinting) return;
+
+    const pageRows = paginateDeliveryRecords(
+        "reports",
+        reportExportRows,
+        "supplierReportCount",
+        "receipt item records",
+        renderSupplierReportPage,
+        reportAppliedFilter
+    );
+
+    renderSupplierReportTable(pageRows);
+}
+
+function prepareSupplierReportPrint() {
+    const section = reportNode("deliveryReportsSection");
+
+    if (!section || section.hidden ||
+        reportLoading || !reportDataReady ||
+        !reportExportRows.length || reportPrinting) {
+        return;
+    }
+
+    reportPrinting = true;
+
+    // Print the complete filtered dataset.
+    renderSupplierReportTable(reportExportRows);
+}
+
+function restoreSupplierReportPage() {
+    if (!reportPrinting) return;
+
+    reportPrinting = false;
+
+    // Restore the page selected before printing.
+    renderSupplierReportPage();
+}
+
+function printFullSupplierReport() {
+    if (reportLoading || !reportDataReady ||
+        !reportExportRows.length) return;
+
+    prepareSupplierReportPrint();
+
+    try {
+        window.print();
+    } finally {
+        restoreSupplierReportPage();
+    }
+}
+
+window.addEventListener(
+    "beforeprint",
+    prepareSupplierReportPrint
+);
+
+window.addEventListener(
+    "afterprint",
+    restoreSupplierReportPage
+);
+
+document.addEventListener("DOMContentLoaded", () => {
+    setReportExportEnabled(false);
+});
+
+
+/* ==========================================
+   SUPPLIER REPORT AUTO FILTER V1
+   ========================================== */
+
+let reportFilterTimer = null;
+let reportReloadPending = false;
+
+function scheduleSupplierReportRefresh() {
+    clearTimeout(reportFilterTimer);
+
+    reportDataReady = false;
+    setReportExportEnabled(false);
+
+    if (reportLoading) {
+        reportReloadPending = true;
+        return;
+    }
+
+    const message = reportNode("reportMessage");
+
+    if (message) {
+        message.textContent = "Updating supplier reports...";
+    }
+
+    renderSupplierReportTable(
+        [],
+        "Updating report results..."
+    );
+
+    deliveryPaginationState.delete("reports");
+
+    paginateDeliveryRecords(
+        "reports",
+        [],
+        "supplierReportCount",
+        "receipt item records",
+        renderSupplierReportPage,
+        "updating"
+    );
+
+    reportFilterTimer = setTimeout(() => {
+        loadDeliveryReports();
+    }, 350);
+}
+
+
+/* DELIVERY SCOPED DATA ACCESS V1 */
+
+async function deliveryReadRPC(name) {
+    const result = [];
+
+    for (let offset = 0; ; offset += 1000) {
+        const { data, error } = await supabase
+            .rpc(name)
+            .range(offset, offset + 999);
+
+        if (error) throw error;
+
+        result.push(...(data || []));
+
+        if (!data || data.length < 1000) break;
+    }
+
+    return result;
+}
+
+async function deliveryReadOrderItems() {
+    const rows = await deliveryReadRPC(
+        "delivery_list_purchase_order_items"
+    );
+
+    const ids = [...new Set(
+        rows.map(row => row.item_id).filter(id => id != null)
+    )];
+
+    const names = new Map();
+
+    for (let i = 0; i < ids.length; i += 100) {
+        const batch = ids.slice(i, i + 100);
+
+        const { data, error } = await supabase
+            .from("items")
+            .select("item_id, item_name")
+            .in("item_id", batch);
+
+        if (error) throw error;
+
+        for (const item of data || []) {
+            names.set(String(item.item_id), item.item_name);
+        }
+    }
+
+    return rows.map(row => ({
+        ...row,
+        items: {
+            item_name: names.get(String(row.item_id)) || "Unknown Product"
+        }
+    }));
+}
+
+async function deliveryAttachOrderItems(rows) {
+    const orderItems = await deliveryReadOrderItems();
+
+    const map = new Map(
+        orderItems.map(i => [String(i.po_item_id), i])
+    );
+
+    return rows.map(row => ({
+        ...row,
+        purchase_order_items:
+            map.get(String(row.po_item_id)) || null
+    }));
+}

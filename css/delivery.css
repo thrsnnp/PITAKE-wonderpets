@@ -1595,3 +1595,536 @@
         font-size: 21px;
     }
 }
+
+/* ==========================================
+   DELIVERY UI REFINEMENT V1
+   ========================================== */
+
+.delivery-page {
+    min-width: 0;
+    padding-bottom: 24px;
+}
+
+.delivery-header {
+    margin-bottom: 20px;
+}
+
+.delivery-tabs {
+    gap: 24px;
+    margin-bottom: 20px;
+    overflow-x: auto;
+}
+
+.delivery-tab {
+    white-space: nowrap;
+    border-bottom-width: 2px;
+}
+
+.delivery-tab.active {
+    color: #5b2633;
+    border-bottom-color: #e8a6b8;
+}
+
+.delivery-stat-card {
+    min-height: 110px;
+    padding: 16px;
+}
+
+.delivery-stat-card h2 {
+    font-size: 28px;
+    margin: 10px 0 6px;
+}
+
+.delivery-panel {
+    min-width: 0;
+}
+
+.delivery-toolbar {
+    flex-wrap: wrap;
+}
+
+.delivery-table-container {
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+.delivery-table th {
+    padding: 10px 12px;
+}
+
+.delivery-table td {
+    padding: 14px 12px;
+}
+
+.delivery-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border-radius: 999px;
+    padding: 4px 8px;
+    font-size: 9px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.delivery-status::before {
+    content: "";
+    width: 5px;
+    height: 5px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.delivery-status-pending,
+.delivery-status-awaiting-replacement,
+.delivery-status-lacking {
+    color: #9a691c;
+    background: #f8e9c9;
+}
+
+.delivery-status-completed,
+.delivery-status-accepted,
+.delivery-status-fully-received {
+    color: #49705a;
+    background: #e2eee5;
+}
+
+.delivery-status-rejected {
+    color: #9a4747;
+    background: #f8e5e2;
+}
+
+.delivery-status-inspecting,
+.delivery-status-ordered {
+    color: #536c9b;
+    background: #e3e9f8;
+}
+
+/* Inventory-style pagination */
+
+.delivery-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    border-top: 1px solid rgba(139, 94, 60, 0.1);
+    padding: 12px 16px;
+    font-size: 9px;
+    color: #8d7971;
+}
+
+.delivery-page-buttons {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.delivery-page-btn {
+    border-radius: 4px;
+    border: 1px solid rgba(139, 94, 60, 0.15);
+    background: transparent;
+    padding: 6px 10px;
+    color: #765c52;
+    font-family: inherit;
+    font-size: 9px;
+    cursor: pointer;
+    transition: all 150ms ease;
+}
+
+.delivery-page-btn.active {
+    border-color: #5b2633;
+    background: #5b2633;
+    color: #ffffff;
+}
+
+.delivery-page-btn:hover:not(:disabled):not(.active) {
+    background: #f8efe3;
+    border-color: #8b5e3c;
+}
+
+.delivery-page-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.delivery-page-btn:focus-visible {
+    outline: 2px solid #8b5e3c;
+    outline-offset: 2px;
+}
+
+/* Replacement progress */
+
+.delivery-replacement-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 110px;
+}
+
+.delivery-progress-track {
+    height: 5px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: #eaded0;
+}
+
+.delivery-progress-fill {
+    height: 100%;
+    border-radius: inherit;
+    background: #689779;
+}
+
+.delivery-progress-label {
+    font-size: 10px;
+    font-weight: 600;
+    color: #49705a;
+}
+
+.delivery-progress-note {
+    font-size: 9px;
+    color: #8d7971;
+}
+
+.delivery-checklist-header,
+.delivery-checklist-row {
+    grid-template-columns: minmax(0, 1fr) repeat(5, 40px);
+}
+
+@media print {
+    .delivery-pagination {
+        display: none !important;
+    }
+}
+
+/* ==========================================
+   DELIVERY TABLE REFINEMENT V2
+   ========================================== */
+
+#supplierReceivingSearch {
+    width: 340px;
+    max-width: 100%;
+    min-width: 0;
+    flex: 0 1 340px;
+}
+
+#supplierReceivingStatusFilter {
+    min-width: 165px;
+}
+
+.delivery-table td {
+    padding-top: 12px;
+    padding-bottom: 12px;
+}
+
+.delivery-table-footer.delivery-pagination {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+}
+
+@media (max-width: 650px) {
+    #supplierReceivingSearch {
+        width: 100%;
+        flex-basis: 100%;
+    }
+
+    .delivery-pagination {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+}
+
+/* ==========================================
+   SUPPLIER RETURNS STYLING V2
+   ========================================== */
+
+#supplierReturnsSection .delivery-table {
+    min-width: 900px;
+}
+
+#supplierReturnsSection .delivery-table td {
+    vertical-align: middle;
+}
+
+#supplierReturnsSection .delivery-table td:first-child {
+    color: #5b2633;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+#supplierReturnsSection .delivery-table td:nth-child(2) {
+    white-space: nowrap;
+    font-weight: 500;
+}
+
+#supplierReturnsSection .delivery-replacement-progress {
+    min-width: 115px;
+    max-width: 160px;
+    gap: 5px;
+}
+
+#supplierReturnsSection .delivery-progress-label {
+    font-size: 10px;
+}
+
+#supplierReturnsSection .delivery-progress-note {
+    font-size: 9px;
+}
+
+#supplierReturnsSection .delivery-progress-track {
+    height: 5px;
+}
+
+#supplierReturnsSection .progress-warning {
+    color: #9a691c;
+}
+
+#supplierReturnsSection .delivery-status-returned {
+    color: #536c9b;
+    background: #e3e9f8;
+}
+
+#supplierReturnsSection .delivery-secondary-btn {
+    white-space: nowrap;
+}
+
+#supplierReturnsSection .delivery-table-footer {
+    margin-top: 0;
+}
+
+#supplierReturnsMessage:empty {
+    display: none;
+}
+
+#supplierReturnsSection .report-filters {
+    margin-bottom: 18px;
+    align-items: flex-end;
+}
+
+#supplierReturnsSection .report-filters button {
+    min-height: 38px;
+}
+
+#supplierReturnsSection #supplierReturnStatusFilter {
+    min-width: 175px;
+}
+
+/* ==========================================
+   EVENT DELIVERIES STYLING V1
+   ========================================== */
+
+#eventDeliveriesSection {
+    min-width: 0;
+}
+
+#eventDeliveriesSection #deliverySearch {
+    width: 340px;
+    max-width: 100%;
+    min-width: 0;
+    flex: 0 1 340px;
+}
+
+#eventDeliveriesSection #deliveryStatusFilter,
+#eventDeliveriesSection #deliveryRequesterFilter {
+    min-width: 155px;
+}
+
+#eventDeliveriesSection .delivery-toolbar {
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+#eventDeliveriesSection .delivery-table {
+    min-width: 900px;
+}
+
+#eventDeliveriesSection .delivery-table td {
+    vertical-align: middle;
+    padding-top: 12px;
+    padding-bottom: 12px;
+}
+
+#eventDeliveriesSection .delivery-table td:first-child {
+    color: #5b2633;
+    font-weight: 600;
+}
+
+#eventDeliveriesSection .delivery-view-btn {
+    white-space: nowrap;
+}
+
+/* Preparation and release status */
+
+#eventDeliveriesSection
+.delivery-status-ready-for-preparation {
+    color: #9a691c;
+    background: #f8e9c9;
+}
+
+#eventDeliveriesSection
+.delivery-status-prepared,
+#eventDeliveriesSection
+.delivery-status-ready-for-release {
+    color: #536c9b;
+    background: #e3e9f8;
+}
+
+#eventDeliveriesSection
+.delivery-status-released {
+    color: #536c9b;
+    background: #e3e9f8;
+}
+
+#eventDeliveriesSection
+.delivery-status-partially-returned {
+    color: #9a691c;
+    background: #f8e9c9;
+}
+
+#eventDeliveriesSection
+.delivery-status-returned,
+#eventDeliveriesSection
+.delivery-status-completed {
+    color: #49705a;
+    background: #e2eee5;
+}
+
+#eventDeliveriesSection
+.delivery-status-cancelled {
+    color: #9a4747;
+    background: #f8e5e2;
+}
+
+#eventDeliveriesSection .delivery-table-footer {
+    margin-top: 0;
+}
+
+@media (max-width: 650px) {
+    #eventDeliveriesSection #deliverySearch {
+        width: 100%;
+        flex-basis: 100%;
+    }
+
+    #eventDeliveriesSection #deliveryStatusFilter,
+    #eventDeliveriesSection #deliveryRequesterFilter,
+    #eventDeliveriesSection #deliveryDateFilter {
+        width: 100%;
+        min-width: 0;
+    }
+}
+
+/* ==========================================
+   SUPPLIER REPORT STYLING V1
+   ========================================== */
+
+#deliveryReportsSection {
+    min-width: 0;
+}
+
+#deliveryReportsSection .report-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+    margin: 20px 0;
+}
+
+#deliveryReportsSection .report-filters label {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+#deliveryReportsSection #reportSupplier {
+    min-width: 200px;
+}
+
+#deliveryReportsSection .report-filters button {
+    min-height: 38px;
+    white-space: nowrap;
+}
+
+#deliveryReportsSection button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+#deliveryReportsSection .delivery-table {
+    min-width: 900px;
+}
+
+#deliveryReportsSection .delivery-table td {
+    vertical-align: middle;
+    padding-top: 12px;
+    padding-bottom: 12px;
+}
+
+#deliveryReportsSection .delivery-table td:first-child {
+    color: #5b2633;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+#deliveryReportsSection .delivery-table td:nth-child(3) {
+    white-space: nowrap;
+}
+
+#deliveryReportsSection .delivery-table td:nth-child(6),
+#deliveryReportsSection .delivery-table td:nth-child(7),
+#deliveryReportsSection .delivery-table td:nth-child(8) {
+    font-variant-numeric: tabular-nums;
+}
+
+#deliveryReportsSection .report-explanation {
+    font-size: 11px;
+    line-height: 1.6;
+    color: #8d7971;
+    margin: 14px 0;
+}
+
+#deliveryReportsSection #reportMessage {
+    font-size: 11px;
+    color: #8d7971;
+}
+
+@media print {
+    #deliveryReportsSection .delivery-pagination,
+    #deliveryReportsSection .report-filters {
+        display: none !important;
+    }
+
+    #deliveryReportsSection .delivery-table-container {
+        overflow: visible !important;
+        max-width: none !important;
+    }
+
+    #deliveryReportsSection .delivery-table {
+        width: 100% !important;
+        min-width: 0 !important;
+        font-size: 9px;
+    }
+
+    #deliveryReportsSection .delivery-table thead {
+        display: table-header-group;
+    }
+
+    #deliveryReportsSection .delivery-table tr {
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+
+    #deliveryReportsSection .delivery-table td,
+    #deliveryReportsSection .delivery-table th {
+        padding: 5px !important;
+    }
+
+    #deliveryReportsSection .delivery-status {
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+    }
+}
