@@ -1,4 +1,11 @@
 
+/* ==========================================
+   PITAKE ERP LOGIN PAGE
+   Vintage Photobooth Theme
+========================================== */
+
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap');
+
 * {
     margin: 0;
     padding: 0;
@@ -6,75 +13,302 @@
 }
 
 body {
-    font-family: Arial, sans-serif;
-    background: #f5f3ef;
-    color: #333;
     min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow-x: hidden;
+    padding: 30px 20px;
+    font-family: 'DM Sans', sans-serif;
+    color: #49352b;
+    background: #eadbd0;
+}
+
+/* Background image */
+.login-background {
+    position: fixed;
+    inset: 0;
+    z-index: -2;
+    background: url('../photobooth_bg.jpg') center center / cover no-repeat;
+    transform: scale(1.02);
+}
+
+.background-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: rgba(48, 24, 28, 0.38);
+    backdrop-filter: blur(1.5px);
+}
+
+/* Decorative emojis */
+.decoration {
+    position: fixed;
+    z-index: 0;
+    pointer-events: none;
+    user-select: none;
+}
+
+.decoration-heart {
+    top: 13%;
+    left: 12%;
+    color: #f5d6d2;
+    font-size: 48px;
+    transform: rotate(-15deg);
+}
+
+.decoration-sparkle {
+    top: 20%;
+    right: 15%;
+    color: #fff0d5;
+    font-size: 38px;
+}
+
+.decoration-camera {
+    bottom: 17%;
+    left: 14%;
+    font-size: 38px;
+    transform: rotate(-12deg);
+}
+
+.decoration-star {
+    right: 13%;
+    bottom: 16%;
+    color: #f7d5c9;
+    font-size: 55px;
+}
+
+/* Main layout */
+#app {
+    position: relative;
+    z-index: 1;
+    width: 100%;
     display: flex;
     justify-content: center;
     align-items: center;
 }
 
+/* Login card */
 .login-container {
-    background: white;
+    position: relative;
     width: 100%;
-    max-width: 420px;
-    padding: 40px;
-    border-radius: 12px;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+    max-width: 430px;
+    padding: 45px 42px 30px;
+    overflow: visible;
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    border-radius: 20px;
+    background: rgba(255, 249, 240, 0.97);
+    box-shadow:
+        0 25px 70px rgba(35, 17, 20, 0.32),
+        0 5px 15px rgba(35, 17, 20, 0.10);
 }
 
-.login-container h1 {
+.card-decoration {
+    position: absolute;
+    top: -25px;
+    left: 50%;
+    display: grid;
+    width: 54px;
+    height: 54px;
+    place-items: center;
+    overflow: hidden;
+    border: 3px solid #fff9f0;
+    border-radius: 50%;
+    background: #fff9f0;
+    transform: translateX(-50%);
+    box-shadow: 0 4px 12px rgba(91, 38, 51, 0.2);
+}
+
+.card-decoration img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    border-radius: 50%;
+}
+
+/* Branding */
+.login-brand {
     text-align: center;
-    font-size: 30px;
-    margin-bottom: 10px;
-    color: #49352b;
 }
 
-.login-container > p {
-    text-align: center;
-    font-size: 13px;
-    color: #777;
-    margin-bottom: 30px;
+.brand-eyebrow {
+    color: #b07859;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.25em;
 }
 
+.login-brand h1 {
+    margin-top: 8px;
+    color: #5b2633;
+    font-family: 'Playfair Display', serif;
+    font-size: 35px;
+    font-weight: 700;
+    letter-spacing: 0.025em;
+}
+
+.login-brand > p {
+    margin-top: 8px;
+    color: #967e70;
+    font-size: 11px;
+    line-height: 1.6;
+}
+
+/* Divider */
+.camera-divider {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 13px;
+    margin: 27px 0;
+}
+
+.camera-divider > span:not(.camera-icon) {
+    width: 100%;
+    height: 1px;
+    background: #e8d7c9;
+}
+
+.camera-icon {
+    font-size: 17px;
+}
+
+/* Form */
 #loginForm {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 17px;
 }
 
-#loginForm label {
-    font-size: 14px;
-    font-weight: bold;
+.login-field {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
 }
 
-#loginForm input {
-    padding: 12px;
-    border: 1px solid #ddd;
-    border-radius: 6px;
-    font-size: 14px;
-    margin-bottom: 8px;
+.login-field label {
+    color: #634b45;
+    font-size: 12px;
+    font-weight: 700;
 }
 
+.login-field input {
+    width: 100%;
+    height: 46px;
+    padding: 0 14px;
+    border: 1px solid #e5d5c8;
+    border-radius: 9px;
+    outline: none;
+    background: #fffdf9;
+    color: #49352b;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 12px;
+    transition: 0.2s ease;
+}
+
+.login-field input::placeholder {
+    color: #b5a69d;
+}
+
+.login-field input:focus {
+    border-color: #9b6255;
+    box-shadow: 0 0 0 3px rgba(155, 98, 85, 0.12);
+}
+
+/* Login button */
 #loginForm button {
-    padding: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+    height: 47px;
+    margin-top: 5px;
     border: none;
-    border-radius: 6px;
-    background: #49352b;
-    color: white;
-    font-size: 15px;
-    font-weight: bold;
+    border-radius: 9px;
+    background: #5b2633;
+    color: #fff9f0;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 16px;
+    font-weight: 700;
     cursor: pointer;
+    box-shadow: 0 5px 13px rgba(91, 38, 51, 0.18);
+    transition: 0.2s ease;
 }
 
 #loginForm button:hover {
-    background: #654a3b;
+    background: #713747;
+    transform: translateY(-1px);
+    box-shadow: 0 7px 17px rgba(91, 38, 51, 0.22);
 }
 
+#loginForm button:active {
+    transform: translateY(0);
+}
+
+/* Login message */
 #loginMessage {
+    min-height: 16px;
+    margin-top: -5px;
+    color: #b94c55;
+    font-size: 11px;
+    line-height: 1.5;
     text-align: center;
-    font-size: 13px;
-    color: #c0392b;
-    margin-top: 8px;
+}
+
+/* Footer */
+.login-footer {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    margin-top: 19px;
+}
+
+.login-footer span {
+    width: 35px;
+    height: 1px;
+    background: #e3d0c1;
+}
+
+.login-footer p {
+    color: #a58a78;
+    font-size: 9px;
+    font-weight: 700;
+}
+
+/* Responsive layout */
+@media (max-width: 600px) {
+    body {
+        padding: 35px 20px;
+    }
+
+    .login-container {
+        max-width: 390px;
+        padding: 40px 27px 27px;
+    }
+
+    .login-brand h1 {
+        font-size: 30px;
+    }
+
+    .decoration-heart {
+        left: 5%;
+        font-size: 32px;
+    }
+
+    .decoration-sparkle {
+        right: 5%;
+        font-size: 28px;
+    }
+
+    .decoration-camera {
+        left: 5%;
+        font-size: 29px;
+    }
+
+    .decoration-star {
+        right: 5%;
+        font-size: 38px;
+    }
 }
