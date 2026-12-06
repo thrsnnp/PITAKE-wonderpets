@@ -102,6 +102,13 @@ async function initializePage() {
 
         currentProfile = profile;
 
+        const manageThresholdsBtn = document.getElementById("manageBulkThresholdsBtn");
+
+        if (manageThresholdsBtn) {
+            manageThresholdsBtn.hidden =
+                currentProfile.role?.toLowerCase() !== "admin";
+        }
+
         if (getElement("userName")) {
             getElement("userName").textContent = getFullName(profile);
         }
@@ -511,6 +518,7 @@ async function loadInventoryItems() {
                 unit,
                 current_stock,
                 reserved_stock,
+                bulk_threshold,
                 is_active
             `)
             .eq("is_active", true)
@@ -523,6 +531,119 @@ async function loadInventoryItems() {
     } catch (error) {
         console.error("Inventory item loading error:", error);
         showMessage("Unable to load inventory items.");
+    }
+}
+
+
+// ==========================================
+// BULK THRESHOLD MODAL
+// ==========================================
+
+async function openBulkThresholdModal() {
+    if (currentProfile?.role?.toLowerCase() !== "admin") {
+        showMessage("Only Admins can manage bulk thresholds.");
+        return;
+    }
+
+    const modal = document.getElementById("bulkThresholdModal");
+    const thresholdList = document.getElementById("bulkThresholdList");
+
+    modal.classList.remove("hidden");
+    modal.setAttribute("aria-hidden", "false");
+
+    thresholdList.innerHTML = "<p>Loading inventory items...</p>";
+
+    await loadInventoryItems();
+
+    if (!inventoryItems.length) {
+        thresholdList.innerHTML = "<p>No active inventory items found.</p>";
+        return;
+    }
+
+    thresholdList.innerHTML = inventoryItems.map(item => `
+        <div class="threshold-item-row">
+            <div class="threshold-item-info">
+                <strong>${escapeHTML(item.item_name)}</strong>
+                <small>${escapeHTML(item.unit || "")}</small>
+            </div>
+
+            <div class="threshold-input-group">
+                <label for="threshold-${item.item_id}">Bulk threshold</label>
+                <input
+                    type="number"
+                    id="threshold-${item.item_id}"
+                    class="bulk-threshold-input"
+                    data-item-id="${item.item_id}"
+                    min="1"
+                    step="1"
+                    value="${item.bulk_threshold}"
+                >
+            </div>
+        </div>
+    `).join("");
+}
+
+function closeBulkThresholdModal() {
+    const modal = document.getElementById("bulkThresholdModal");
+
+    modal.classList.add("hidden");
+    modal.setAttribute("aria-hidden", "true");
+}
+
+async function saveBulkThresholds() {
+    if (currentProfile?.role?.toLowerCase() !== "admin") {
+        showMessage("Only Admins can manage bulk thresholds.");
+        return;
+    }
+
+    const inputs = document.querySelectorAll(".bulk-threshold-input");
+
+    if (!inputs.length) {
+        showMessage("No inventory thresholds found.");
+        return;
+    }
+
+    const updates = [];
+
+    for (const input of inputs) {
+        const itemId = Number(input.dataset.itemId);
+        const threshold = Number(input.value);
+
+        if (!Number.isInteger(threshold) || threshold < 1) {
+            showMessage("All thresholds must be whole numbers greater than 0.");
+            input.focus();
+            return;
+        }
+
+        updates.push({ itemId, threshold });
+    }
+
+    const saveButton = document.getElementById("saveBulkThresholds");
+    saveButton.disabled = true;
+    saveButton.textContent = "Saving...";
+
+    try {
+        for (const item of updates) {
+            const { error } = await supabase
+                .from("items")
+                .update({ bulk_threshold: item.threshold })
+                .eq("item_id", item.itemId);
+
+            if (error) throw error;
+        }
+
+        await loadInventoryItems();
+
+        showMessage("Bulk thresholds updated successfully.");
+        closeBulkThresholdModal();
+
+    } catch (error) {
+        console.error("Bulk threshold save error:", error);
+        showMessage("Unable to save bulk thresholds. Please try again.");
+
+    } finally {
+        saveButton.disabled = false;
+        saveButton.textContent = "Save Changes";
     }
 }
 
@@ -578,6 +699,7 @@ function openRequisitionModal() {
     setRequisitionModalMode(false);
 
     addRequisitionItemRow();
+    updateRequisitionClassification();
 
     modal.classList.remove("hidden");
 }
@@ -609,6 +731,60 @@ function closeRequisitionModal() {
 
 // Creates a styled requisition item card.
 // Supports preselected items and quantities during editing.
+function updateRequisitionClassification() {
+    const container = getElement("requisitionItemsContainer");
+    const classificationBadge = getElement("requisitionClassification");
+
+    if (!container || !classificationBadge) return;
+
+    const rows = container.querySelectorAll(".requisition-item-row");
+
+    let isBulk = false;
+    let hasSelectedItems = false;
+
+    rows.forEach(row => {
+        const itemId = row.querySelector(
+            ".requisition-item-select"
+        )?.value;
+
+        const quantity = Number(
+            row.querySelector(".requisition-item-quantity")?.value
+        );
+
+        if (!itemId || !Number.isInteger(quantity) || quantity < 1) {
+            return;
+        }
+
+        hasSelectedItems = true;
+
+        const inventoryItem = inventoryItems.find(
+            item => String(item.item_id) === String(itemId)
+        );
+
+        if (
+            inventoryItem &&
+            quantity >= Number(inventoryItem.bulk_threshold)
+        ) {
+            isBulk = true;
+        }
+    });
+
+    classificationBadge.classList.remove("bulk", "regular");
+
+    if (!hasSelectedItems) {
+        classificationBadge.textContent = "Select items to classify";
+        classificationBadge.classList.add("regular");
+        return;
+    }
+
+    if (isBulk) {
+        classificationBadge.textContent = "Bulk Request";
+        classificationBadge.classList.add("bulk");
+    } else {
+        classificationBadge.textContent = "Regular Request";
+        classificationBadge.classList.add("regular");
+    }
+}
 
 function addRequisitionItemRow(
     selectedItemId = "",
@@ -708,6 +884,13 @@ function addRequisitionItemRow(
 
     updateItemNumbers();
 
+    // Update classification when the selected item or quantity changes.
+    const itemSelect = row.querySelector(".requisition-item-select");
+    const quantityInput = row.querySelector(".requisition-item-quantity");
+
+    itemSelect.addEventListener("change", updateRequisitionClassification);
+    quantityInput.addEventListener("input", updateRequisitionClassification);
+
     // Prevent removing the last remaining item row.
     row.querySelector(".remove-item-btn").addEventListener(
         "click",
@@ -725,6 +908,7 @@ function addRequisitionItemRow(
 
             row.remove();
             updateItemNumbers();
+            updateRequisitionClassification();
         }
     );
 }
@@ -737,6 +921,7 @@ function addRequisitionItemRow(
 // UPDATED:
 // - New requisitions still use submit_requisition.
 // - Existing Pending requisitions use update_requisition.
+
 
 async function handleRequisitionSubmission(event) {
     event.preventDefault();
@@ -751,9 +936,6 @@ async function handleRequisitionSubmission(event) {
 
     const purpose =
         getElement("requisitionPurpose")?.value.trim();
-
-    const isBulk =
-        getElement("isBulkRequisition")?.checked || false;
 
     const itemRows = document.querySelectorAll(
         ".requisition-item-row"
@@ -809,20 +991,21 @@ async function handleRequisitionSubmission(event) {
         }
 
         let result;
+        let successMessage = "";
 
         // EDIT EXISTING REQUISITION
         if (editingRequisitionId !== null) {
-        const editItems = requestedItems.map((item) => ({
-            item_id: Number(item.item_id),
-            quantity: Number(item.quantity)
-        }));
+            const editItems = requestedItems.map((item) => ({
+                item_id: Number(item.item_id),
+                quantity: Number(item.quantity)
+            }));
 
             result = await supabase.rpc(
                 "update_requisition",
                 {
                     p_requisition_id: editingRequisitionId,
                     p_purpose: purpose,
-                    p_is_bulk: isBulk,
+                    p_is_bulk: false,
                     p_items: editItems
                 }
             );
@@ -835,6 +1018,9 @@ async function handleRequisitionSubmission(event) {
                 "Requisition updated successfully:",
                 updatedRequisitionId
             );
+s
+            successMessage =
+                "Requisition updated successfully. Its classification and status have been recalculated.";
 
             form.reset();
 
@@ -850,7 +1036,7 @@ async function handleRequisitionSubmission(event) {
 
             await viewRequisitionDetails(updatedRequisitionId);
 
-            showMessage("Requisition updated successfully!");
+            showMessage(successMessage);
 
         } else {
             // CREATE NEW REQUISITION
@@ -858,7 +1044,7 @@ async function handleRequisitionSubmission(event) {
                 "submit_requisition",
                 {
                     p_purpose: purpose,
-                    p_is_bulk: isBulk,
+                    p_is_bulk: false,
                     p_items: requestedItems
                 }
             );
@@ -869,6 +1055,9 @@ async function handleRequisitionSubmission(event) {
                 "Requisition submitted successfully:",
                 result.data
             );
+
+            successMessage =
+                `Requisition submitted successfully. Requisition ID: ${result.data}`;
 
             form.reset();
 
@@ -882,9 +1071,7 @@ async function handleRequisitionSubmission(event) {
 
             await loadRequisitions();
 
-            showMessage(
-                `Requisition submitted successfully! Requisition ID: ${result.data}`
-            );
+            showMessage(successMessage);
         }
 
     } catch (error) {
@@ -901,6 +1088,7 @@ async function handleRequisitionSubmission(event) {
         }
     }
 }
+
 
 
 // ==========================================
@@ -979,11 +1167,6 @@ async function openEditRequisitionModal(requisitionId) {
                 record.purpose || "";
         }
 
-        if (getElement("isBulkRequisition")) {
-            getElement("isBulkRequisition").checked =
-                Boolean(record.is_bulk);
-        }
-
         // Rebuild the item rows using the saved item details.
         container.innerHTML = "";
 
@@ -993,6 +1176,8 @@ async function openEditRequisitionModal(requisitionId) {
                 item.requested_quantity
             );
         });
+
+        updateRequisitionClassification();
 
         setRequisitionModalMode(true);
 
@@ -1656,6 +1841,10 @@ function setupEventListeners() {
         handleRequisitionSubmission
     );
 
+    document
+    .getElementById("saveBulkThresholds")
+    ?.addEventListener("click", saveBulkThresholds);
+
     // CLOSE REQUISITION DETAILS DRAWER
     getElement("detailDrawer")?.addEventListener("click", event => {
 
@@ -1756,6 +1945,26 @@ function setupEventListeners() {
             viewRequisitionDetails(button.dataset.viewId);
         }
     );
+
+        // Bulk Threshold Management
+document
+    .getElementById("manageBulkThresholdsBtn")
+    ?.addEventListener("click", () => {
+        console.log("Manage Thresholds button clicked!");
+        openBulkThresholdModal();
+    });
+
+    document
+        .getElementById("closeBulkThresholdModal")
+        ?.addEventListener("click", closeBulkThresholdModal);
+
+    document
+        .getElementById("cancelBulkThreshold")
+        ?.addEventListener("click", closeBulkThresholdModal);
+
+    document
+        .getElementById("saveBulkThresholds")
+        ?.addEventListener("click", saveBulkThresholds);
 }
 
 // ==========================================

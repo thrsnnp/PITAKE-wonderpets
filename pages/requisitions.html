@@ -30,46 +30,8 @@
 
       <!-- TOP HEADER -->
       <header class="top-header">
-        <div class="search-box">
-          <svg aria-hidden="true" fill="none" height="18" viewBox="0 0 24 24" width="18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7">
-            <circle cx="11" cy="11" r="7"/>
-            <path d="m20 20-4-4"/>
-          </svg>
-
-          <input
-            type="text"
-            id="globalSearch"
-            placeholder="Search everything..."
-            aria-label="Search everything"
-            autocomplete="off"
-          >
-
-          <kbd class="search-kbd">Ctrl K</kbd>
-
-          <div id="globalSearchResults" class="global-search-results hidden">
-            <p class="search-empty">Start typing to search.</p>
-          </div>
-        </div>
 
         <div class="header-actions">
-          <div class="notif-wrapper">
-            <button id="notif-btn" class="notif-btn" type="button" aria-label="Notifications">
-              <svg aria-hidden="true" fill="none" height="18" viewBox="0 0 24 24" width="18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7">
-                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9Z"/>
-                <path d="M10 21h4"/>
-              </svg>
-              <span class="notif-badge" id="notifBadge"></span>
-            </button>
-
-            <div id="notif-popover" class="notif-popover hidden">
-              <p class="font-display notif-title">Notifications</p>
-              <div id="notificationList">
-                <p class="notif-text">No new notifications.</p>
-              </div>
-            </div>
-          </div>
-
-          <span class="header-divider"></span>
 
           <button class="user-profile-btn" type="button">
             <div class="user-avatar" id="userAvatar">--</div>
@@ -99,12 +61,25 @@
             </p>
           </div>
 
+        <div class="page-header-actions">
+
+          <button
+            class="primary-btn"
+            id="manageBulkThresholdsBtn"
+            type="button"
+            hidden
+          >
+            Manage Bulk Thresholds
+          </button>
+
           <button class="primary-btn" id="newRequisitionBtn" type="button">
             <svg aria-hidden="true" fill="none" height="16" viewBox="0 0 24 24" width="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7">
               <path d="M12 5v14M5 12h14"/>
             </svg>
             New Requisition
           </button>
+
+        </div>
         </section>
 
         <!-- STATISTICS -->
@@ -309,16 +284,23 @@
             ></textarea>
           </div>
 
-          <div class="bulk-option">
-            <div>
-              <strong>Bulk requisition</strong>
-              <p>Check this if the request covers multiple or large quantities of supplies.</p>
-            </div>
-            <label class="switch">
-              <input type="checkbox" id="isBulkRequisition">
-              <span class="switch-slider"></span>
-            </label>
-          </div>
+      <!-- AUTOMATIC REQUISITION CLASSIFICATION -->
+      <div class="bulk-option">
+        <div>
+          <strong>Request Classification</strong>
+          <p>
+            Classification is automatically determined by the configured
+            threshold of each requested item.
+          </p>
+        </div>
+
+        <span
+          id="requisitionClassification"
+          class="classification-badge regular"
+        >
+          Regular Request
+        </span>
+      </div>
 
           <div class="requisition-items-heading">
             <div>
@@ -355,6 +337,81 @@
     </section>
   </div>
 
+    <!-- BULK THRESHOLD MANAGEMENT MODAL -->
+  <div
+    class="requisition-modal-overlay hidden"
+    id="bulkThresholdModal"
+    aria-hidden="true"
+  >
+    <section
+      class="requisition-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="bulkThresholdTitle"
+    >
+
+      <div class="requisition-modal-header">
+        <div>
+          <p class="modal-eyebrow">ADMIN SETTINGS</p>
+          <h2 class="font-display" id="bulkThresholdTitle">
+            Manage Bulk Thresholds
+          </h2>
+          <p>Set the quantity that classifies each item as a bulk request.</p>
+        </div>
+
+        <button
+          type="button"
+          class="modal-close-btn"
+          id="closeBulkThresholdModal"
+          aria-label="Close modal"
+        >
+          &times;
+        </button>
+      </div>
+
+      <div class="requisition-modal-body">
+
+<div class="threshold-modal-intro">
+    <div class="threshold-intro-icon">
+        <i class="fas fa-sliders-h"></i>
+    </div>
+
+    <div>
+            <strong>Set item thresholds</strong>
+            <p>
+                A requisition becomes Bulk when at least one item's
+                requested quantity reaches its configured threshold.
+            </p>
+        </div>
+    </div>
+
+        <div id="bulkThresholdList">
+          <p>Loading inventory items...</p>
+        </div>
+
+      </div>
+
+      <div class="requisition-modal-footer">
+        <button
+          type="button"
+          class="secondary-modal-btn"
+          id="cancelBulkThreshold"
+        >
+          Cancel
+        </button>
+
+        <button
+          type="button"
+          class="submit-requisition-btn"
+          id="saveBulkThresholds"
+        >
+          Save Changes
+        </button>
+      </div>
+
+    </section>
+  </div>
+
   <!-- REQUISITION DETAILS DRAWER -->
   <div class="requisition-drawer-overlay hidden" id="detailDrawer" aria-hidden="true">
 
@@ -384,27 +441,6 @@
 
     </aside>
   </div>
-
-  <!-- NOTIFICATION POPOVER INTERACTION -->
-  <script>
-    const notificationButton = document.getElementById("notif-btn");
-    const notificationPopover = document.getElementById("notif-popover");
-
-    notificationButton?.addEventListener("click", () => {
-      notificationPopover?.classList.toggle("hidden");
-    });
-
-    document.addEventListener("click", (event) => {
-      if (
-        notificationPopover &&
-        notificationButton &&
-        !notificationPopover.contains(event.target) &&
-        !notificationButton.contains(event.target)
-      ) {
-        notificationPopover.classList.add("hidden");
-      }
-    });
-  </script>
 
   <!-- SHARED SIDEBAR SCRIPT -->
   <script type="module" src="../js/sidebar.js"></script>
