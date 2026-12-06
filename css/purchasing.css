@@ -940,3 +940,8 @@
 @media(max-width:600px){ .request-metrics {grid-template-columns:repeat(2,minmax(0,1fr));} }
 
 #requestDetailsModal .request-details { max-height:calc(100dvh - 32px); }
+
+/* Purchasing-only header: retain profile at the right. */
+.top-header.purchasing-top-header {
+    justify-content: flex-end;
+}
