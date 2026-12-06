@@ -1483,3 +1483,9 @@
 #supplierReturnModal .goods-receipt-footer {flex-shrink:0;padding:12px 20px;background:#fffaf3;}
 #returnFormMessage:empty,#returnAvailableInfo:empty {display:none;}
 @media(max-width:480px){#supplierReturnModal .goods-receipt-body{grid-template-columns:1fr;padding:12px 14px;}#supplierReturnModal .goods-receipt-header,#supplierReturnModal .goods-receipt-footer{padding:12px 14px;}#supplierReturnModal .goods-receipt-footer button{flex:1;}}
+
+/* Supplier receiving action spacing */
+#supplierPOFooter { display: flex; flex-direction: column; gap: 12px; padding: 18px 28px; }
+#supplierPOFooter[hidden] { display: none !important; }
+#supplierPOFooter .supplier-po-primary-btn { min-height: 44px; margin: 0; box-sizing: border-box; }
+@media (max-width: 480px) { #supplierPOFooter { padding: 16px 18px; } }

@@ -941,20 +941,7 @@ document.addEventListener("click", async event => {
 
     footer.replaceChildren();
 
-    if (status === "Ordered" || status === "Partially Received") {
-        const receiveButton = document.createElement("button");
-        receiveButton.type = "button";
-        receiveButton.className = "supplier-po-primary-btn";
-        receiveButton.textContent = "Receive Items";
-        receiveButton.dataset.receivePo = String(po.po_id);
-        footer.appendChild(receiveButton);
-    } else {
-        const message = document.createElement("p");
-        message.textContent = "Fully received — view receiving history above.";
-        message.style.textAlign = "center";
-        message.style.color = "#987b70";
-        footer.appendChild(message);
-    }
+    footer.hidden = true;
 
     // Open the drawer before checking for pending inspections.
     // Otherwise the hidden-drawer guard below returns early.
@@ -976,7 +963,31 @@ document.addEventListener("click", async event => {
         // Avoid updating the drawer if another PO was selected
         if (overlay.hidden || title.textContent !== po.po_number) return;
 
-        if (pendingReceipts?.length) {
+        if (canManageSupplierReturns && ["Ordered", "Partially Received"].includes(status)) {
+            const [orderedItems, receipts] = await Promise.all([
+                fetchReportPages("purchase_order_items", "po_item_id,quantity_ordered", q => q.eq("po_id", poId).order("po_item_id")),
+                fetchReportPages("goods_receipts", "receipt_id,inspection_status", q => q.eq("po_id", poId).order("receipt_id"))
+            ]);
+            const committed = new Map();
+            for (const receipt of receipts) {
+                const rows = await fetchReportPages("goods_receipt_items", "po_item_id,quantity_received,quantity_accepted", q => q.eq("receipt_id", receipt.receipt_id).order("receipt_item_id"));
+                for (const row of rows) {
+                    const qty = Number(receipt.inspection_status === "Completed" ? row.quantity_accepted : row.quantity_received) || 0;
+                    committed.set(row.po_item_id, (committed.get(row.po_item_id) || 0) + qty);
+                }
+            }
+            if (overlay.hidden || title.textContent !== po.po_number) return;
+            if (orderedItems.some(item => Number(item.quantity_ordered) > (committed.get(item.po_item_id) || 0))) {
+                const receiveButton = document.createElement("button");
+                receiveButton.type = "button";
+                receiveButton.className = "supplier-po-primary-btn";
+                receiveButton.textContent = "Receive Items";
+                receiveButton.dataset.receivePo = String(po.po_id);
+                footer.appendChild(receiveButton);
+            }
+        }
+
+        if (canManageSupplierReturns && pendingReceipts?.length) {
             const inspectButton = document.createElement("button");
 
             inspectButton.type = "button";
@@ -989,6 +1000,7 @@ document.addEventListener("click", async event => {
 
             footer.appendChild(inspectButton);
         }
+        footer.hidden = !footer.childElementCount;
 
     } catch (error) {
         console.error("Unable to load pending inspections:", error);
