@@ -463,29 +463,11 @@
 
 <div class="table-container">
     <table class="purchasing-table">
-<colgroup><col style="width:12.0000%"><col style="width:8.0000%"><col style="width:10.0000%"><col style="width:5.0000%"><col style="width:5.0000%"><col style="width:5.0000%"><col style="width:6.0000%"><col style="width:5.0000%"><col style="width:5.0000%"><col style="width:6.0000%"><col style="width:7.0000%"><col style="width:10.0000%"><col style="width:10.0000%"><col style="width:6.0000%"></colgroup>
-        <thead>
-            <tr>
-                <th>Request Number</th>
-                <th>Request Date</th>
-                <th>Item</th>
-                <th>Requested Qty</th>
-                <th>Approved</th>
-                <th>Reserved</th>
-                <th>Actual Shortage</th>
-                <th>Allocated</th>
-                <th>Fulfilled</th>
-                <th>Outstanding</th>
-                <th>Remaining to Purchase</th>
-                <th>Purpose</th>
-                <th>Status</th>
-                <th>Action</th>
-            </tr>
-        </thead>
+<colgroup><col style="width:24%"><col style="width:13%"><col style="width:25%"><col style="width:8%"><col style="width:10%"><col style="width:15%"><col style="width:5%"></colgroup><thead><tr><th scope="col">Request Number</th><th scope="col">Request Date</th><th scope="col">Purpose</th><th scope="col">Items</th><th scope="col">Shortage Items</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
 
         <tbody id="purchaseRequestsBody">
             <tr>
-                <td colspan="14" class="empty-message">
+                <td colspan="7" class="empty-message">
                     Loading purchase requests...
                 </td>
             </tr>
@@ -999,6 +981,7 @@
     </div>
 </div>
 <div class="modal-overlay" id="supplierModal" hidden><div class="purchase-modal" role="dialog" aria-modal="true" aria-labelledby="supplierModalTitle"><div class="purchase-modal-header"><div><h2 id="supplierModalTitle">Add Supplier</h2><p>Enter supplier information.</p></div><button type="button" id="closeSupplierModal" aria-label="Close">&times;</button></div><form id="supplierForm" data-permission="supplier.manage"><div class="purchase-modal-body"><div class="form-grid"><div class="form-group"><label for="supplier_supplier_name">Supplier Name</label><input id="supplier_supplier_name" name="supplier_name" type="text" required></div><div class="form-group"><label for="supplier_contact_person">Contact Person</label><input id="supplier_contact_person" name="contact_person" type="text" required></div><div class="form-group"><label for="supplier_contact_number">Contact Number</label><input id="supplier_contact_number" name="contact_number" type="tel" required></div><div class="form-group"><label for="supplier_email">Email</label><input id="supplier_email" name="email" type="email" required></div><div class="form-group"><label for="supplier_address">Address</label><input id="supplier_address" name="address" type="text" required></div><div class="form-group"><label for="supplier_status">Status</label><select id="supplier_status" name="status"><option>Active</option><option>Inactive</option></select></div></div><section class="supplier-catalog"><h3>Supplied Items</h3><p>Select at least one active inventory item.</p><input type="search" id="supplierItemSearch" placeholder="Search inventory items..." aria-label="Search inventory items"><p id="supplierSelectedCount"></p><div id="supplierItemChoices"></div></section><p id="supplierFormMessage" role="alert"></p></div><div class="purchase-modal-footer"><button type="button" class="cancel-btn" id="cancelSupplierBtn">Cancel</button><button type="submit" class="primary-btn" id="saveSupplierBtn" data-permission="supplier.manage">Save Supplier</button></div></form></div></div>
+<div id="requestDetailsModal" class="modal-overlay" hidden><section class="purchase-modal request-details" role="dialog" aria-modal="true" aria-labelledby="requestDetailsTitle"><header class="purchase-modal-header"><div><h2 id="requestDetailsTitle">Requisition Details</h2><p id="requestDetailsNumber"></p><p id="requestDetailsPurpose"></p></div><button type="button" id="closeRequestDetails" aria-label="Close requisition details">&times;</button></header><div class="purchase-modal-body" id="requestDetailsItems"></div><footer class="purchase-modal-footer"><button type="button" class="cancel-btn" id="closeRequestDetailsFooter">Close Details</button></footer></section></div>
 <script type="module" src="../js/purchasing.js"></script>
 <script type="module" src="../js/sidebar.js"></script>
 <!-- MARK AS ORDERED CONFIRMATION -->

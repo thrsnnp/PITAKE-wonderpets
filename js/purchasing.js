@@ -123,162 +123,47 @@ function getRequestItemStatus(request, entry) {
    RENDER PURCHASE REQUESTS
 ========================================== */
 
-function renderPurchaseRequests() {
-    const tableBody = $("purchaseRequestsBody");
-    const count = $("purchaseRequestCount");
-
-    if (!tableBody) return;
-
-    const search = (
-        $("purchaseRequestSearch")?.value ?? ""
-    ).trim().toLowerCase();
-
-    const selectedStatus =
-        $("purchaseRequestStatusFilter")?.value ?? "";
-
-    const rows = [];
-
-    purchaseRequestRecords.forEach((request) => {
-        const entries = request.requisition_items?.length
-            ? request.requisition_items
-            : [null];
-
-        entries.forEach((entry) => {
-            const status = getRequestItemStatus(
-                request,
-                entry
-            );
-
-            const searchable = [
-                request.requisition_number,
-                request.purpose,
-                entry?.item_name
-            ].join(" ").toLowerCase();
-
-            if (!searchable.includes(search)) {
-                return;
-            }
-
-            if (
-                selectedStatus &&
-                status !== selectedStatus
-            ) {
-                return;
-            }
-
-            rows.push({
-                request,
-                entry,
-                status
-            });
-        });
-    });
-
-    if (!rows.length) {
-        tableBody.innerHTML = `
-            <tr>
-                <td colspan="14" class="empty-message">
-                    No matching purchase requests found.
-                </td>
-            </tr>
-        `;
-    } else {
-        tableBody.innerHTML = rows.map((row) => {
-            const { request, entry, status } = row;
-
-            const q = requestQuantities(entry);
-            const shortage = q.remaining;
-
-            const needsPurchasing =
-                allowed("purchasing.create") &&
-                request.status === "Approved" &&
-                !q.invalid && shortage > 0 &&
-                Boolean(entry?.requisition_item_id);
-
-            
-const statusClass = {
-    "Needs Purchasing": "pending",
-    "Needs Verification": "cancelled",
-    "Partially Allocated": "pending",
-    "Fully Allocated": "approved",
-    "No Shortage": "approved",
-    "Fulfilled": "fully-received",
-    "Not Active": "pending"
-}[status] ?? "pending";
-
-
-            return `
-                <tr>
-                    <td>
-                        <strong>
-                            ${escapeHTML(
-                                request.requisition_number
-                            )}
-                        </strong>
-                    </td>
-
-                    <td>
-                        ${escapeHTML(
-                            formatDate(request.request_date)
-                        )}
-                    </td>
-
-                    <td>
-                        ${escapeHTML(
-                            entry?.item_name ?? "No item"
-                        )}
-                    </td>
-
-                    <td>
-                        ${escapeHTML(
-                            entry?.requested_quantity ?? 0
-                        )}
-                    </td>
-
-                    <td>
-                        ${escapeHTML(entry?.approved_quantity ?? "—")}
-                    </td>
-                    ${[q.reserved,q.shortage,q.allocated,q.fulfilled,q.outstanding,q.remaining].map(v => `<td>${escapeHTML(entry && request.status === "Approved" && Number.isFinite(v) ? v : "—")}</td>`).join("")}
-
-
-                    <td>
-                        ${escapeHTML(
-                            request.purpose ?? "N/A"
-                        )}
-                    </td>
-
-                    <td>
-                        <span class="po-status po-status-${statusClass}">
-                            ${escapeHTML(status)}
-                        </span>
-                    </td>
-
-                   <td>
-    ${needsPurchasing ? `
-        <button
-            type="button"
-            class="view-order-btn create-po-from-request" data-permission="purchasing.create"
-            data-requisition-id="${escapeHTML(
-                request.requisition_id
-            )}"
-            data-requisition-item-id="${escapeHTML(
-                entry?.requisition_item_id ?? ""
-            )}"
-        >
-            Create PO
-        </button>
-    ` : "—"}
-</td>
-                </tr>
-            `;
-        }).join("");
-    }
-
-    if (count) {
-        count.textContent =
-            `Showing ${rows.length} requisition item(s)`;
-    }
+let viewedRequestId = null;
+function requestSummary(request) {
+    const entries = request.requisition_items ?? [];
+    const statuses = entries.map(e => getRequestItemStatus(request,e));
+    const status = request.status === "Fulfilled" ? "Fulfilled" : !entries.length || statuses.includes("Needs Verification") ? "Needs Verification" : statuses.includes("Needs Purchasing") ? "Needs Purchasing" : statuses.includes("Partially Allocated") ? "Partially Allocated" : statuses.includes("Fully Allocated") ? "Fully Allocated" : "No Shortage";
+    return {entries,status,shortages:entries.filter(e => request.status === "Approved" && Number(e.shortage_quantity)>0).length};
 }
+function requestBadge(status) {
+    const cls = status === "Needs Verification" ? "cancelled" : ["No Shortage","Fully Allocated","Fulfilled"].includes(status) ? "approved" : "pending";
+    return `<span class="po-status po-status-${cls}">${escapeHTML(status)}</span>`;
+}
+function renderPurchaseRequests() {
+    const search = ($("purchaseRequestSearch").value ?? "").trim().toLowerCase();
+    const filter = $("purchaseRequestStatusFilter").value;
+    const rows = purchaseRequestRecords.filter(r => {
+        const s = requestSummary(r);
+        return (!filter || s.status === filter || s.entries.some(e => getRequestItemStatus(r,e) === filter)) && [r.requisition_number,r.purpose,...s.entries.map(e=>e.item_name)].join(" ").toLowerCase().includes(search);
+    });
+    $("purchaseRequestsBody").innerHTML = rows.map(r => {
+        const s = requestSummary(r);
+        return `<tr><td>${escapeHTML(r.requisition_number)}</td><td>${escapeHTML(formatDate(r.request_date))}</td><td>${escapeHTML(r.purpose ?? "—")}</td><td>${s.entries.length}</td><td>${s.shortages}</td><td>${requestBadge(s.status)}</td><td><button type="button" class="request-eye" data-request-id="${escapeHTML(r.requisition_id)}" aria-label="View requisition details" title="View requisition details"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></td></tr>`;
+    }).join("") || '<tr><td colspan="7" class="empty-message">No matching purchase requests found.</td></tr>';
+    setText("purchaseRequestCount",`Showing ${rows.length} requisition(s)`);
+}
+function showRequestDetails(id) {
+    const r = purchaseRequestRecords.find(r=>String(r.requisition_id)===String(id));
+    if (!r) return;
+    viewedRequestId = String(id);
+    setText("requestDetailsNumber",`${r.requisition_number} · ${formatDate(r.request_date)}`);
+    setText("requestDetailsPurpose",r.purpose ?? "—");
+    const s = requestSummary(r);
+    $("requestDetailsItems").innerHTML = `<div class="request-summary">${s.entries.length} products · ${s.shortages} shortage items · ${requestBadge(s.status)}</div>` + s.entries.map(e=>{
+        const q=requestQuantities(e), status=getRequestItemStatus(r,e);
+        const metrics=[["Requested",e.requested_quantity],["Approved",e.approved_quantity],["Reserved",q.reserved],["Actual shortage",q.shortage],["Allocated",q.allocated],["Fulfilled",q.fulfilled],["Outstanding",q.outstanding],["To purchase",q.remaining]];
+        const canCreate=allowed("purchasing.create") && r.status==="Approved" && !q.invalid && q.remaining>0;
+        return `<article class="request-product"><header><strong>${escapeHTML(e.item_name)}</strong>${requestBadge(status)}</header><div class="request-metrics">${metrics.map(([label,v],i)=>`<div><span>${label}</span><strong>${escapeHTML(i>1 && (r.status!=="Approved" || q.invalid || !Number.isFinite(v)) ? "—" : v ?? "—")}</strong></div>`).join("")}</div>${canCreate?`<footer><button type="button" class="view-order-btn create-po-from-request" data-requisition-id="${escapeHTML(r.requisition_id)}" data-requisition-item-id="${escapeHTML(e.requisition_item_id)}">Create PO</button></footer>`:""}</article>`;
+    }).join("");
+    $("requestDetailsModal").hidden=false;
+    $("closeRequestDetails").focus();
+}
+function closeRequestDetails() { $("requestDetailsModal").hidden=true; viewedRequestId=null; }
 
 /* ==========================================
    LOAD PURCHASE REQUESTS
@@ -291,7 +176,7 @@ async function loadPurchaseRequests() {
     if (tableBody) {
         tableBody.innerHTML = `
             <tr>
-                <td colspan="14" class="empty-message">
+                <td colspan="7" class="empty-message">
                     Loading requisitions from Supabase...
                 </td>
             </tr>
@@ -421,7 +306,7 @@ async function loadPurchaseRequests() {
         if (tableBody) {
             tableBody.innerHTML = `
                 <tr>
-                    <td colspan="14" class="empty-message">
+                    <td colspan="7" class="empty-message">
                         Unable to load requisitions.
                         Check the browser Console.
                     </td>
@@ -1868,20 +1753,17 @@ document.addEventListener(
 
         /* Create PO from requisition */
 
-        $("purchaseRequestsBody")?.addEventListener(
-            "click",
-            (event) => {
-                const button = event.target.closest(
-                    ".create-po-from-request"
-                );
-
-                if (!button || button.disabled) {
-                    return;
-                }
-
-                openPOFromRequisition(button);
-            }
-        );
+        $("purchaseRequestsBody").addEventListener("click",event=>{
+            const b=event.target.closest(".request-eye"); if(b) showRequestDetails(b.dataset.requestId);
+        });
+        $("requestDetailsItems").addEventListener("click",event=>{
+            const b=event.target.closest(".create-po-from-request");
+            if(b && !b.disabled) { closeRequestDetails(); openPOFromRequisition(b); }
+        });
+        $("closeRequestDetails").addEventListener("click",closeRequestDetails);
+        $("closeRequestDetailsFooter").addEventListener("click",closeRequestDetails);
+        $("requestDetailsModal").addEventListener("click",e=>{if(e.target===$("requestDetailsModal")) closeRequestDetails();});
+        document.addEventListener("keydown",e=>{if(e.key==="Escape" && !$("requestDetailsModal").hidden) closeRequestDetails();});
 
         $("purchaseSupplier").addEventListener("change", syncPOSupplierButton);
         /* Purchase Order form submission */
