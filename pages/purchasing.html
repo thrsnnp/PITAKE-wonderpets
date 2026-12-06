@@ -442,7 +442,7 @@
     <input
         type="search"
         id="purchaseRequestSearch"
-        placeholder="Search requisition number or purpose..."
+        placeholder="Search requisitions or items..."
         aria-label="Search purchase requests"
     >
 
@@ -463,6 +463,7 @@
 
 <div class="table-container">
     <table class="purchasing-table">
+<colgroup><col style="width:12.0000%"><col style="width:8.0000%"><col style="width:10.0000%"><col style="width:5.0000%"><col style="width:5.0000%"><col style="width:5.0000%"><col style="width:6.0000%"><col style="width:5.0000%"><col style="width:5.0000%"><col style="width:6.0000%"><col style="width:7.0000%"><col style="width:10.0000%"><col style="width:10.0000%"><col style="width:6.0000%"></colgroup>
         <thead>
             <tr>
                 <th>Request Number</th>
@@ -581,6 +582,7 @@
                     <div class="table-container">
 
                         <table class="purchasing-table">
+<colgroup><col style="width:10.0000%"><col style="width:15.0000%"><col style="width:10.0000%"><col style="width:16.0000%"><col style="width:11.0000%"><col style="width:12.0000%"><col style="width:10.0000%"><col style="width:10.0000%"><col style="width:6.0000%"></colgroup>
 
                             <thead>
 
@@ -643,7 +645,8 @@
 <section class="purchasing-panel" id="suppliersSection" role="tabpanel" aria-labelledby="suppliersTab" hidden>
 <div class="purchasing-panel-header"><div><h2>Suppliers</h2><p>Manage supplier information and availability.</p></div><button type="button" class="primary-btn" id="addSupplierBtn" data-permission="supplier.manage">+ Add Supplier</button></div>
 <div class="purchasing-toolbar"><input type="search" id="supplierSearch" placeholder="Search suppliers..." aria-label="Search suppliers"><select id="supplierStatusFilter" aria-label="Supplier status"><option value="">All Statuses</option><option>Active</option><option>Inactive</option></select></div>
-<div class="table-container"><table class="purchasing-table"><thead><tr><th>Supplier ID</th><th>Supplier Name</th><th>Contact Person</th><th>Contact Number</th><th>Email</th><th>Address</th><th>Supplied Items</th><th>Status</th><th>Action</th></tr></thead><tbody id="suppliersBody"><tr><td colspan="9" class="empty-message">Loading suppliers...</td></tr></tbody></table></div><div class="purchasing-table-footer" id="supplierCount"></div></section>
+<div class="table-container"><table class="purchasing-table">
+<colgroup><col style="width:7.0000%"><col style="width:13.0000%"><col style="width:12.0000%"><col style="width:12.0000%"><col style="width:15.0000%"><col style="width:14.0000%"><col style="width:13.0000%"><col style="width:8.0000%"><col style="width:6.0000%"></colgroup><thead><tr><th>Supplier ID</th><th>Supplier Name</th><th>Contact Person</th><th>Contact Number</th><th>Email</th><th>Address</th><th>Supplied Items</th><th>Status</th><th>Action</th></tr></thead><tbody id="suppliersBody"><tr><td colspan="9" class="empty-message">Loading suppliers...</td></tr></tbody></table></div><div class="purchasing-table-footer" id="supplierCount"></div></section>
             </div>
 
         </main>

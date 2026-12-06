@@ -883,3 +883,38 @@
 .po-supplier-hint { font-size:12px; line-height:1.5; color:#765C52; margin:0; }
 #purchaseForm button:disabled { opacity:.55; cursor:not-allowed; }
 #purchaseSupplier:disabled { opacity:1; background:#f8efe3; }
+
+
+/* Compact, consistent purchasing tables — scoped to the three list panels. */
+.purchasing-page .purchasing-panel-header { padding: 18px 20px; gap: 12px; }
+.purchasing-page .purchasing-toolbar { padding: 12px 20px; gap: 12px; flex-wrap: wrap; }
+.purchasing-page .purchasing-toolbar input,
+.purchasing-page .purchasing-toolbar select { height: 40px; padding: 0 12px; }
+.purchasing-page .purchasing-toolbar input[type="search"] { flex: 1 1 280px; width: 280px; max-width: 360px; }
+.purchasing-page .purchasing-toolbar select { flex: 0 1 auto; min-width: 150px; }
+.purchasing-page .table-container { max-width: 100%; overflow-x: auto; }
+.purchasing-page .purchasing-table { table-layout: fixed; width: 100%; }
+.purchasing-page .purchasing-table th { padding: 11px 8px; font-size: 10px; line-height: 1.35; letter-spacing: .25px; white-space: normal; vertical-align: middle; }
+.purchasing-page .purchasing-table td { padding: 10px 8px; height: 56px; line-height: 1.4; vertical-align: middle; overflow-wrap: anywhere; }
+.purchasing-page .purchasing-table th:first-child,
+.purchasing-page .purchasing-table td:first-child { padding-left: 14px; }
+.purchasing-page .purchasing-table th:last-child,
+.purchasing-page .purchasing-table td:last-child { text-align: center; }
+.purchasing-page .purchasing-table .po-status { justify-content: center; padding: 5px 8px; gap: 4px; font-size: 10px; line-height: 1.3; white-space: normal; }
+.purchasing-page .purchasing-table .po-status::before { flex: 0 0 6px; }
+.purchasing-page .purchasing-table .view-order-btn { min-width: 68px; min-height: 32px; padding: 6px 9px; white-space: nowrap; }
+.purchasing-page .purchasing-table-footer { padding: 12px 20px; }
+#purchaseRequestsSection .purchasing-table { min-width: 1320px; }
+#purchaseRequestsSection .purchasing-table :is(th,td):nth-child(n+4):nth-child(-n+11) { text-align: center; font-variant-numeric: tabular-nums; }
+#purchaseRequestsSection .purchasing-table td:nth-child(11) { font-weight: 700; }
+#purchaseRequestsSection .purchasing-table td:nth-child(2) { white-space: nowrap; }
+#purchaseOrdersSection .purchasing-table { min-width: 1040px; }
+#purchaseOrdersSection .purchasing-table :is(th,td):nth-child(5) { text-align: right; font-variant-numeric: tabular-nums; }
+#purchaseOrdersSection .purchasing-table td:nth-child(3) { white-space: nowrap; }
+#suppliersSection .purchasing-table { min-width: 1120px; }
+#suppliersSection .supplier-item-chip { min-width: 0; padding: 3px 0; }
+.purchasing-page .purchasing-table td.empty-message { text-align: center; height: auto; }
+@media (max-width: 600px) {
+  .purchasing-page .purchasing-toolbar input[type="search"],
+  .purchasing-page .purchasing-toolbar select { flex: none; width: 100%; max-width: none; }
+}
