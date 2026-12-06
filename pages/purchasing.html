@@ -751,9 +751,11 @@
                             name="unitCost"
                             min="0"
                             step="0.01"
-                            placeholder="Enter unit cost"
+                            placeholder="From Inventory"
+                            readonly aria-describedby="purchasePriceHint"
                             required
                         >
+                        <p id="purchasePriceHint" class="po-supplier-hint" role="status"></p>
 
                     </div>
 
@@ -804,6 +806,8 @@
 
             </div>
 
+
+            <div class="purchase-modal-body" style="padding-top:0"><div class="po-amount-card"><span>Total Estimated Cost</span><h3 id="purchaseEstimatedTotal" aria-live="polite">—</h3></div></div>
 
             <!-- MODAL FOOTER -->
 

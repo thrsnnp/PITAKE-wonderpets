@@ -1131,12 +1131,45 @@ function closeViewModal() {
    CREATE PURCHASE ORDER FORM
 ========================================== */
 
+let priceVersion = 0;
+let inventoryPriceReady = false;
+async function fetchInventoryPrice(entry) {
+    const {data,error} = await supabase.from("items").select("unit_cost").eq("item_id",entry.item_id).eq("is_active",true).single();
+    if (error) throw error;
+    const price = Number(data?.unit_cost);
+    if (data?.unit_cost == null || !Number.isFinite(price) || price < 0) throw new Error("Inventory price unavailable.");
+    return Number(price.toFixed(2));
+}
+function updateEstimatedTotal() {
+    const quantity = Number($("purchaseQuantity").value);
+    setText("purchaseEstimatedTotal", inventoryPriceReady && Number.isSafeInteger(quantity) && quantity > 0 ? formatPeso(quantity * Number($("purchaseUnitCost").value)) : "—");
+}
+async function loadInventoryPrice(entry) {
+    const version = ++priceVersion;
+    inventoryPriceReady = false;
+    $("purchaseUnitCost").value = "";
+    setText("purchasePriceHint", "Loading inventory price...");
+    updateEstimatedTotal();
+    syncPOSupplierButton();
+    try {
+        const price = await fetchInventoryPrice(entry);
+        if (version !== priceVersion) return;
+        $("purchaseUnitCost").value = price.toFixed(2);
+        inventoryPriceReady = true;
+        setText("purchasePriceHint", "Automatically retrieved from Inventory.");
+    } catch (error) {
+        if (version !== priceVersion) return;
+        setText("purchasePriceHint", "Price unavailable. Close and reopen the form.");
+    } finally {
+        if (version === priceVersion) { updateEstimatedTotal(); syncPOSupplierButton(); }
+    }
+}
 let supplierLookupVersion = 0;
 let eligibleSuppliers = [];
 let supplierLookupReady = false;
 function syncPOSupplierButton() {
     const button = $("purchaseForm").querySelector('button[type="submit"]');
-    button.disabled = isSubmittingPurchase || !supplierLookupReady || !eligibleSuppliers.some(s => String(s.supplier_id) === $("purchaseSupplier").value);
+    button.disabled = isSubmittingPurchase || !inventoryPriceReady || !supplierLookupReady || !eligibleSuppliers.some(s => String(s.supplier_id) === $("purchaseSupplier").value);
 }
 async function fetchEligibleSuppliers(entry) {
     const {data,error} = await supabase.rpc("get_eligible_requisition_suppliers", {p_requisition_item_id: entry.requisition_item_id});
@@ -1174,6 +1207,10 @@ function resetPurchaseForm() {
     const form = $("purchaseForm");
 
     form?.reset();
+    ++priceVersion;
+    inventoryPriceReady = false;
+    setText("purchasePriceHint", "");
+    updateEstimatedTotal();
     ++supplierLookupVersion;
     eligibleSuppliers = [];
     supplierLookupReady = false;
@@ -1297,9 +1334,7 @@ function openPOFromRequisition(button) {
     quantityInput.max = String(shortage);
     quantityInput.step = "1";
 
-    costInput.value = Number(
-        entry.estimated_unit_cost ?? 0
-    ).toFixed(2);
+    costInput.value = "";
 
     if (purposeInput) {
         purposeInput.value =
@@ -1315,6 +1350,7 @@ function openPOFromRequisition(button) {
     modal.hidden = false;
 
     void loadPOSuppliers(entry);
+    void loadInventoryPrice(entry);
 }
 
 /* ==========================================
@@ -1470,7 +1506,7 @@ async function submitPurchaseOrder(event) {
     }
 
     if (
-        !costInput?.value?.trim() ||
+        !inventoryPriceReady || !costInput?.value?.trim() ||
         !Number.isFinite(unitCost) ||
         unitCost < 0
     ) {
@@ -1529,6 +1565,12 @@ try { confirmed = await showPOConfirmation({
     }
 
     try {
+        const currentPrice = await fetchInventoryPrice(selectedRequisitionItem);
+        if (currentPrice !== unitCost) {
+            costInput.value = currentPrice.toFixed(2);
+            updateEstimatedTotal();
+            throw new Error("Inventory price changed. Review the updated price and confirm again.");
+        }
         const fresh = await fetchEligibleSuppliers(selectedRequisitionItem);
         if (!fresh.some(s => String(s.supplier_id) === String(supplierId))) {
             await loadPOSuppliers(selectedRequisitionItem);
@@ -1766,6 +1808,7 @@ document.addEventListener(
         document.addEventListener("keydown",e=>{if(e.key==="Escape" && !$("requestDetailsModal").hidden) closeRequestDetails();});
 
         $("purchaseSupplier").addEventListener("change", syncPOSupplierButton);
+        $("purchaseQuantity").addEventListener("input", updateEstimatedTotal);
         /* Purchase Order form submission */
 
         $("purchaseForm")?.addEventListener(
