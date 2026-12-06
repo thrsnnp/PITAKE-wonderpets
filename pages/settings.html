@@ -1,0 +1,167 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PITAKE — Settings</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
+
+    <link rel="stylesheet" href="../css/dashboard.css">
+    <link rel="stylesheet" href="../css/sidebar.css">
+    <link rel="stylesheet" href="../css/photobooth-theme.css">
+    <link rel="stylesheet" href="../css/settings.css">
+</head>
+
+<body>
+    <div class="app-layout">
+        <div id="sidebar-container"></div>
+
+        <div class="main-wrapper">
+
+ 
+
+        <header class="top-header settings-top-header">
+            <div class="settings-header-title">
+                <p class="header-page-label">ACCOUNT MANAGEMENT</p>
+                <h2 class="header-page-title">Settings</h2>
+            </div>
+
+            <div class="header-actions">
+                <div class="header-divider"></div>
+
+                <div class="user-profile">
+                    <div class="user-avatar" id="userAvatar">--</div>
+                    <div>
+                        <p class="user-name" id="userName">Loading...</p>
+                        <p class="user-role" id="userRole">Loading...</p>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+
+
+            <main class="main-content settings-content">
+
+
+                <section class="settings-section">
+                    <div class="settings-section-heading">
+                        <h2>Personal Information</h2>
+                        <p>Manage your basic account information.</p>
+                    </div>
+
+                    <div class="panel-card settings-card">
+                        <div class="settings-profile-header">
+                            <div class="settings-avatar" id="settingsAvatar">--</div>
+                            <div>
+                                <h3 id="settingsFullName">Loading...</h3>
+                                <p id="settingsDepartment">Loading...</p>
+                            </div>
+                        </div>
+
+                        <form id="profileForm">
+                            <div class="settings-details-grid">
+                                <div class="settings-field">
+                                    <label for="firstName">First Name</label>
+                                    <input type="text" id="firstName" readonly required>
+                                </div>
+
+                                <div class="settings-field">
+                                    <label for="lastName">Last Name</label>
+                                    <input type="text" id="lastName" readonly required>
+                                </div>
+
+                                <div class="settings-field">
+                                    <label>Email Address</label>
+                                    <p id="emailAddress">Loading...</p>
+                                </div>
+
+                                <div class="settings-field">
+                                    <label>Department</label>
+                                    <p id="department">Loading...</p>
+                                </div>
+
+                                <div class="settings-field">
+                                    <label>Role</label>
+                                    <p id="accountRole">Loading...</p>
+                                </div>
+                            </div>
+
+                            <p id="profileMessage" class="settings-message hidden"></p>
+
+                            <div class="settings-form-actions">
+                                <button type="button" class="filter-btn" id="editProfileBtn">
+                                    Edit Profile
+                                </button>
+
+                                <button type="submit" class="primary-btn hidden" id="saveProfileBtn">
+                                    Save Changes
+                                </button>
+
+                                <button type="button" class="filter-btn hidden" id="cancelProfileBtn">
+                                    Cancel
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </section>
+
+
+                <section class="settings-section">
+                    <div class="settings-section-heading">
+                        <h2>Account Security</h2>
+                        <p>Keep your account secure by updating your password.</p>
+                    </div>
+
+                    <div class="panel-card settings-card">
+                        <div class="security-heading">
+                            <div>
+                                <h3>Change Password</h3>
+                                <p>Choose a new password for your PITAKE account.</p>
+                            </div>
+                        </div>
+
+                        <form id="passwordForm" class="password-form">
+                            <div class="settings-field">
+                                <label for="newPassword">New Password</label>
+                                <input
+                                    type="password"
+                                    id="newPassword"
+                                    placeholder="Enter your new password"
+                                    required
+                                >
+                            </div>
+
+                            <div class="settings-field">
+                                <label for="confirmPassword">Confirm New Password</label>
+                                <input
+                                    type="password"
+                                    id="confirmPassword"
+                                    placeholder="Re-enter your new password"
+                                    required
+                                >
+                            </div>
+
+                            <p id="passwordMessage" class="settings-message hidden"></p>
+
+                            <div class="settings-form-actions">
+                                <button type="submit" class="primary-btn" id="changePasswordBtn">
+                                    Update Password
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </section>
+
+            </main>
+        </div>
+    </div>
+
+    <script type="module" src="../js/settings.js"></script>
+    <script type="module" src="../js/sidebar.js"></script>
+</body>
+</html>
