@@ -1272,12 +1272,12 @@ async function loadPOSuppliers(entry, previous = "") {
         if (version !== supplierLookupVersion) return;
         eligibleSuppliers = rows;
         select.replaceChildren(new Option(rows.length ? "Select an eligible supplier" : "No eligible supplier", ""));
-        for (const s of rows) select.add(new Option(s.supplier_name + (s.is_assigned ? " (Assigned)" : s.is_preferred ? " (Preferred)" : ""), String(s.supplier_id)));
-        const auto = rows.find(s => s.is_auto_selected);
+        for (const s of rows) select.add(new Option(s.supplier_name + (s.is_assigned ? " (Assigned)" : ""), String(s.supplier_id)));
+        const auto = rows.length === 1 ? rows[0] : null;
         select.value = rows.some(s => String(s.supplier_id) === previous) ? previous : auto ? String(auto.supplier_id) : "";
         select.disabled = rows.length <= 1;
         supplierLookupReady = true;
-        setText("purchaseSupplierHint", !rows.length ? "No active supplier provides this item or matches the assigned supplier. Update the supplier catalog before purchasing." : rows[0].is_assigned ? "Requisition-assigned supplier selected." : rows.length === 1 ? "Only eligible supplier selected automatically." : auto ? "Preferred supplier selected. You may choose another eligible supplier." : "Choose one of the eligible suppliers.");
+        setText("purchaseSupplierHint", !rows.length ? "No active supplier provides this item or matches the assigned supplier. Update the supplier catalog before purchasing." : rows[0].is_assigned ? "Requisition-assigned supplier selected." : rows.length === 1 ? "Only eligible supplier selected automatically." : "Choose one of the eligible suppliers.");
     } catch (error) {
         if (version !== supplierLookupVersion) return;
         select.replaceChildren(new Option("Supplier lookup unavailable", ""));
@@ -2020,12 +2020,12 @@ function renderSuppliers() {
     const search = $("supplierSearch").value.trim().toLowerCase();
     const status = $("supplierStatusFilter").value;
     const rows = suppliers.filter(s => (!status || s.status === status) && [s.supplier_id, ...supplierFields.map(k => s[k]), ...suppliedItems(s).map(x => catalogName(x.item_id))].join(" ").toLowerCase().includes(search));
-    $("suppliersBody").innerHTML = rows.length ? rows.map(s => `<tr><td>${escapeHTML(s.supplier_id)}</td>${supplierFields.slice(0,-1).map(k => `<td>${escapeHTML(s[k] ?? "—")}</td>`).join("")}<td>${suppliedItems(s).map(x => `<div class="supplier-item-chip">${escapeHTML(catalogName(x.item_id))}${x.is_preferred ? ' · Preferred' : allowed("supplier.manage") && s.status === "Active" && catalogItems.some(i => String(i.item_id) === String(x.item_id) && i.is_active) ? ` <button type="button" class="view-order-btn prefer-supplier" data-supplier="${escapeHTML(s.supplier_id)}" data-item="${escapeHTML(x.item_id)}">Set preferred</button>` : ''}</div>`).join("") || "No supplied items"}</td><td><span class="po-status po-status-${s.status === "Active" ? "approved" : "cancelled"}">${escapeHTML(s.status)}</span></td><td>${allowed("supplier.manage") ? `<button type="button" class="view-order-btn edit-supplier" data-id="${escapeHTML(s.supplier_id)}">Edit</button>` : "—"}</td></tr>`).join("") : '<tr><td colspan="9" class="empty-message">No matching suppliers found.</td></tr>';
+    $("suppliersBody").innerHTML = rows.length ? rows.map(s => `<tr><td>${escapeHTML(s.supplier_id)}</td>${supplierFields.slice(0,-1).map(k => `<td>${escapeHTML(s[k] ?? "—")}</td>`).join("")}<td>${suppliedItems(s).map(x => `<div class="supplier-item-chip">${escapeHTML(catalogName(x.item_id))}</div>`).join("") || "No supplied items"}</td><td><span class="po-status po-status-${s.status === "Active" ? "approved" : "cancelled"}">${escapeHTML(s.status)}</span></td><td>${allowed("supplier.manage") ? `<button type="button" class="view-order-btn edit-supplier" data-id="${escapeHTML(s.supplier_id)}">Edit</button>` : "—"}</td></tr>`).join("") : '<tr><td colspan="9" class="empty-message">No matching suppliers found.</td></tr>';
     setText("supplierCount", `Showing ${rows.length} of ${suppliers.length} suppliers`);
 }
 async function refreshSuppliers() {
     catalogReady = false;
-    const results = await Promise.all([supabase.from("suppliers").select("*").order("supplier_name"), supabase.from("supplier_items").select("supplier_id,item_id,is_active,is_preferred"), supabase.from("items").select("item_id,item_name,is_active").order("item_name")]);
+    const results = await Promise.all([supabase.from("suppliers").select("*").order("supplier_name"), supabase.from("supplier_items").select("supplier_id,item_id,is_active"), supabase.from("items").select("item_id,item_name,is_active").order("item_name")]);
     for (const r of results) if (r.error) throw r.error;
     [suppliers,supplierCatalog,catalogItems] = results.map(r => r.data ?? []);
     catalogReady = true;
@@ -2073,19 +2073,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     $("supplierStatusFilter").addEventListener("change", renderSuppliers);
     $("addSupplierBtn").addEventListener("click", () => openSupplierForm());
     $("suppliersBody").addEventListener("click", async e => {
-        const pref = e.target.closest(".prefer-supplier");
-        if (pref) {
-            if (savingSupplier || !catalogReady || !requireAction("supplier.manage")) return;
-            savingSupplier = true;
-            pref.disabled = true;
-            try {
-                const {error} = await supabase.rpc("set_preferred_supplier", {p_item_id: pref.dataset.item, p_supplier_id: pref.dataset.supplier});
-                if (error) throw error;
-                await refreshSuppliers();
-            } catch (err) { showOrderedMessage("Supplier preference", err.message); }
-            finally { savingSupplier = false; pref.disabled = false; }
-            return;
-        }
         const b = e.target.closest(".edit-supplier");
         if (b) { const s = suppliers.find(s => String(s.supplier_id) === b.dataset.id); if (s) openSupplierForm(s); }
     });
