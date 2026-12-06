@@ -22,7 +22,7 @@
     <link rel="stylesheet" href="../css/sidebar.css">
 
     <!-- Purchasing styles -->
-    <link rel="stylesheet" href="../css/purchasing.css">
+    <link rel="stylesheet" href="../css/purchasing.css?v=20261206-1723">
 <style>
 .purchasing-tabs{display:flex;gap:12px;margin:24px 0 18px;border-bottom:1px solid #e8d9cf}
 .purchasing-tab{border:0;border-bottom:3px solid transparent;background:transparent;padding:13px 18px;color:#896f70;font:600 14px "DM Sans",sans-serif;cursor:pointer}
@@ -851,6 +851,12 @@
 
                 <div id="viewItems" class="po-items-list"></div>
             </section>
+            <section class="po-email-section" aria-labelledby="poEmailHeading">
+                <div class="po-email-heading"><h3 id="poEmailHeading">Supplier Email</h3><span id="poEmailStatus" class="po-email-status" role="status">Loading…</span></div>
+                <div id="poEmailRecords"></div>
+                <p id="poEmailFeedback" role="status" aria-live="polite"></p>
+                <div class="po-email-actions"><button type="button" id="refreshPoEmailBtn" class="cancel-btn">Refresh Status</button><button type="button" id="retryPoEmailBtn" class="primary-btn" hidden>Retry Email</button></div>
+            </section>
 
         </div>
 
@@ -879,7 +885,7 @@
 </div>
 <div class="modal-overlay" id="supplierModal" hidden><div class="purchase-modal" role="dialog" aria-modal="true" aria-labelledby="supplierModalTitle"><div class="purchase-modal-header"><div><h2 id="supplierModalTitle">Add Supplier</h2><p>Enter supplier information.</p></div><button type="button" id="closeSupplierModal" aria-label="Close">&times;</button></div><form id="supplierForm" data-permission="supplier.manage"><div class="purchase-modal-body"><div class="form-grid"><div class="form-group"><label for="supplier_supplier_name">Supplier Name</label><input id="supplier_supplier_name" name="supplier_name" type="text" required></div><div class="form-group"><label for="supplier_contact_person">Contact Person</label><input id="supplier_contact_person" name="contact_person" type="text" required></div><div class="form-group"><label for="supplier_contact_number">Contact Number</label><input id="supplier_contact_number" name="contact_number" type="tel" required></div><div class="form-group"><label for="supplier_email">Email</label><input id="supplier_email" name="email" type="email" required></div><div class="form-group"><label for="supplier_address">Address</label><input id="supplier_address" name="address" type="text" required></div><div class="form-group"><label for="supplier_status">Status</label><select id="supplier_status" name="status"><option>Active</option><option>Inactive</option></select></div></div><section class="supplier-catalog"><h3>Supplied Items</h3><p>Select at least one active inventory item.</p><input type="search" id="supplierItemSearch" placeholder="Search inventory items..." aria-label="Search inventory items"><p id="supplierSelectedCount"></p><div id="supplierItemChoices"></div></section><p id="supplierFormMessage" role="alert"></p></div><div class="purchase-modal-footer"><button type="button" class="cancel-btn" id="cancelSupplierBtn">Cancel</button><button type="submit" class="primary-btn" id="saveSupplierBtn" data-permission="supplier.manage">Save Supplier</button></div></form></div></div>
 <div id="requestDetailsModal" class="modal-overlay" hidden><section class="purchase-modal request-details" role="dialog" aria-modal="true" aria-labelledby="requestDetailsTitle"><header class="purchase-modal-header"><div><h2 id="requestDetailsTitle">Requisition Details</h2><p id="requestDetailsNumber"></p><p id="requestDetailsPurpose"></p></div><button type="button" id="closeRequestDetails" aria-label="Close requisition details">&times;</button></header><div class="purchase-modal-body" id="requestDetailsItems"></div><footer class="purchase-modal-footer"><button type="button" class="cancel-btn" id="closeRequestDetailsFooter">Close Details</button></footer></section></div>
-<script type="module" src="../js/purchasing.js"></script>
+<script type="module" src="../js/purchasing.js?v=20261206-1723"></script>
 <script type="module" src="../js/sidebar.js"></script>
 <!-- MARK AS ORDERED CONFIRMATION -->
 <div id="confirmOrderedModal" class="po-confirm-overlay" hidden>

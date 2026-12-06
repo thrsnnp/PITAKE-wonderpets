@@ -158,7 +158,7 @@ function showRequestDetails(id) {
         const q=requestQuantities(e), status=getRequestItemStatus(r,e);
         const metrics=[["Requested",e.requested_quantity],["Approved",e.approved_quantity],["Reserved",q.reserved],["Actual shortage",q.shortage],["Allocated",q.allocated],["Fulfilled",q.fulfilled],["Outstanding",q.outstanding],["To purchase",q.remaining]];
         const canCreate=allowed("purchasing.create") && r.status==="Approved" && !q.invalid && q.remaining>0;
-        return `<article class="request-product"><header><strong>${escapeHTML(e.item_name)}</strong>${requestBadge(status)}</header><div class="request-metrics">${metrics.map(([label,v],i)=>`<div><span>${label}</span><strong>${escapeHTML(i>1 && (r.status!=="Approved" || q.invalid || !Number.isFinite(v)) ? "—" : v ?? "—")}</strong></div>`).join("")}</div>${canCreate?`<footer><button type="button" class="view-order-btn create-po-from-request" data-requisition-id="${escapeHTML(r.requisition_id)}" data-requisition-item-id="${escapeHTML(e.requisition_item_id)}">Create PO</button></footer>`:""}</article>`;
+        return `<article class="request-product"><header><strong>${escapeHTML(e.item_name)}</strong>${requestBadge(status)}</header><div class="request-metrics">${metrics.map(([label,v],i)=>`<div class="request-metric"><span>${label}</span><strong>${escapeHTML(i>1 && (r.status!=="Approved" || q.invalid || !Number.isFinite(v)) ? "—" : v ?? "—")}</strong></div>`).join("")}</div>${canCreate?`<footer><button type="button" class="view-order-btn create-po-from-request" data-requisition-id="${escapeHTML(r.requisition_id)}" data-requisition-item-id="${escapeHTML(e.requisition_item_id)}">Create PO</button></footer>`:""}</article>`;
     }).join("");
     $("requestDetailsModal").hidden=false;
     $("closeRequestDetails").focus();
@@ -732,6 +732,98 @@ supabase
    PURCHASE ORDER DETAILS
 ========================================== */
 
+
+// Supplier email status: read-only queries; retry is authorized by the database RPC.
+let emailViewVersion = 0;
+let emailViewOrder = null;
+let retryEmailId = null;
+let retryEmailBusy = false;
+const retryableEmailErrors = new Set(["SMTP_CONNECTION_FAILED", "SMTP_CONFIGURATION_ERROR", "SMTP_AUTHENTICATION_FAILED", "SMTP_RECIPIENT_REJECTED", "SMTP_MESSAGE_REJECTED", "WORKER_INTERRUPTED", "EMAIL_PROCESSING_FAILED"]);
+function emailField(parent, label, value) {
+    const field = document.createElement("div");
+    const title = document.createElement("span");
+    const detail = document.createElement("strong");
+    title.textContent = label;
+    detail.textContent = value ?? "—";
+    field.append(title, detail);
+    parent.append(field);
+}
+async function loadPoEmail(order) {
+    const version = ++emailViewVersion;
+    emailViewOrder = order;
+    retryEmailId = null;
+    const records = $("poEmailRecords"), retry = $("retryPoEmailBtn"), refresh = $("refreshPoEmailBtn");
+    retry.hidden = true;
+    refresh.disabled = true;
+    records.replaceChildren();
+    setText("poEmailStatus", "Loading…");
+    setText("poEmailFeedback", "");
+    try {
+        const {data, error} = await supabase.from("purchase_order_emails")
+            .select("email_id,recipient_email,email_status,attempt_count,max_attempts,is_test_mode,last_error,sent_at,delivered_at,provider_message_id")
+            .eq("po_id", order.po_id).order("email_id", {ascending:false});
+        if (error) throw error;
+        const rows = data || [];
+        let attempts = [];
+        if (rows.length) {
+            const result = await supabase.from("purchase_order_email_attempts").select("email_id,attempt_status").in("email_id", rows.map(row => row.email_id));
+            if (result.error) throw result.error;
+            attempts = result.data || [];
+        }
+        if (version !== emailViewVersion) return;
+        setText("poEmailStatus", rows.length ? rows[0].email_status : "Not queued");
+        if (!rows.length) setText("poEmailFeedback", "No supplier email record exists for this order.");
+        for (const row of rows) {
+            const card = document.createElement("div");
+            card.className = "po-email-record";
+            const blocked = attempts.some(a => String(a.email_id) === String(row.email_id) && ["Unknown", "Processing", "Sent"].includes(a.attempt_status));
+            emailField(card, "Mode / Status", `${row.is_test_mode ? "Test" : "Production"} · ${row.email_status}`);
+            emailField(card, "Recipient", row.recipient_email || "Not available");
+            emailField(card, "Attempts", `${row.attempt_count} / ${row.max_attempts}`);
+            emailField(card, "Sent", row.sent_at ? new Date(row.sent_at).toLocaleString("en-PH", {timeZone:"Asia/Manila"}) : "Not recorded");
+            if (row.last_error) emailField(card, "Failure reason", row.last_error.replaceAll("_", " "));
+            if (row.email_status === "Sent") emailField(card, "Delivery", "Accepted by email provider; inbox delivery not confirmed.");
+            if (row.email_status === "Failed" && blocked) emailField(card, "Retry", "Previous attempt requires verification.");
+            records.append(card);
+            if (rows.length === 1 && allowed("purchasing.order") && order.approval_status === "Approved" && order.purchase_status === "Ordered" && row.email_status === "Failed" && row.is_test_mode === true && row.recipient_email?.trim().toLowerCase() === "pthereseann@gmail.com" && Number(row.attempt_count) < Number(row.max_attempts) && !row.provider_message_id && !row.sent_at && !row.delivered_at && !blocked && retryableEmailErrors.has(row.last_error)) {
+                retryEmailId = row.email_id;
+                retry.hidden = false;
+            }
+        }
+    } catch (error) {
+        if (version !== emailViewVersion) return;
+        console.error("Email status unavailable", error);
+        setText("poEmailStatus", "Unavailable");
+        setText("poEmailFeedback", "Unable to load email status. Refresh to try again.");
+    } finally {
+        if (version === emailViewVersion) refresh.disabled = false;
+    }
+}
+$("refreshPoEmailBtn")?.addEventListener("click", () => { if (emailViewOrder && !retryEmailBusy) void loadPoEmail(emailViewOrder); });
+$("retryPoEmailBtn")?.addEventListener("click", async () => {
+    if (retryEmailBusy || retryEmailId == null || !requireAction("purchasing.order")) return;
+    const order = emailViewOrder, id = retryEmailId, version = emailViewVersion;
+    const button = $("retryPoEmailBtn");
+    retryEmailBusy = true;
+    button.disabled = true;
+    button.textContent = "Queuing…";
+    try {
+        const {data,error} = await supabase.rpc("retry_purchase_order_email", {p_email_id:id});
+        if (error) throw error;
+        if (data?.success !== true) throw new Error("Retry was not confirmed.");
+        if (version === emailViewVersion) {
+            await loadPoEmail(order);
+            if (emailViewOrder === order) setText("poEmailFeedback", "Retry queued. Refresh status to check the worker result.");
+        }
+    } catch (error) {
+        if (version === emailViewVersion) setText("poEmailFeedback", error?.message || "Unable to queue retry.");
+    } finally {
+        retryEmailBusy = false;
+        button.disabled = false;
+        button.textContent = "Retry Email";
+    }
+});
+
 function showOrderDetails(poId) {
     const order = purchaseOrders.find(
         (entry) =>
@@ -895,6 +987,7 @@ if (markAsOrderedBtn) {
     }
 
     viewModal.hidden = false;
+    void loadPoEmail(order);
 
     $("closeViewPurchaseModal")?.focus();
 }
@@ -1051,75 +1144,77 @@ function showOrderedMessage(title, message) {
 let isMarkingAsOrdered = false;
 
 async function markPurchaseOrderAsOrdered(poId) {
-    if (isMarkingAsOrdered || !requireAction("purchasing.order")) return;
+    if (isMarkingAsOrdered) return;
+    if (!requireAction("purchasing.order")) return;
 
     const order = purchaseOrders.find(
-        (entry) => String(entry.po_id) === String(poId)
+        entry => String(entry.po_id) === String(poId)
     );
 
-if (
-    !order ||
-    order.approval_status !== "Approved" ||
-    order.purchase_status !== "Pending"
-) {
-    showOrderedMessage(
-        "Purchase Order Unavailable",
-        "Only approved and pending Purchase Orders can be marked as ordered."
-    );
-    return;
-}
+    if (!order) {
+        showOrderedMessage("Purchase Order Not Found",
+            "Refresh the Purchase Orders list and try again.");
+        return;
+    }
 
-isMarkingAsOrdered = true;
-let confirmed = false;
-try { confirmed = await showOrderedConfirmation(order.po_number); }
-finally { if (!confirmed) isMarkingAsOrdered = false; }
-if (!confirmed) return;
+    if (order.approval_status !== "Approved" ||
+        order.purchase_status !== "Pending") {
+        showOrderedMessage("Purchase Order Unavailable",
+            `This order cannot be marked as Ordered. Current status: ${order.purchase_status ?? "Unknown"}.`);
+        return;
+    }
+
+    const confirmed = await showOrderedConfirmation(order.po_number);
+    if (!confirmed) return;
 
     const button = $("markAsOrderedBtn");
     isMarkingAsOrdered = true;
-
     if (button) {
         button.disabled = true;
         button.textContent = "Processing...";
+        button.setAttribute("aria-busy", "true");
     }
 
     try {
         const { data, error } = await supabase.rpc(
             "mark_purchase_order_as_ordered",
-            {
-                p_po_id: Number(poId)
-            }
+            { p_po_id: Number(poId) }
         );
-
         if (error) throw error;
 
-        if (!data?.success) {
-            throw new Error("The order status was not updated.");
+        const result = Array.isArray(data) ? data[0] : data;
+        const payload = typeof result === "string" ? JSON.parse(result) : result;
+        if (!payload || payload.success !== true) {
+            throw new Error(payload?.message || payload?.error ||
+                "The database did not confirm the order update.");
         }
 
-        await loadPurchasingData();
-
+        await Promise.all([loadPurchasingData(), loadPurchaseRequests()]);
         closeViewModal();
 
-showOrderedSuccess(order.po_number);
+        showOrderedMessage(
+            "Purchase Order Marked as Ordered",
+            `${order.po_number} is now Ordered. Supplier email status: ${payload.email_status || "Pending"}. Check Supplier Email in the order details for the latest status.`
+        );
     } catch (error) {
         console.error("Mark as Ordered failed:", error);
-
-        alert(
-            "Unable to mark Purchase Order as Ordered:\n\n" +
-            (error.message ?? "Unknown error")
+        showOrderedMessage(
+            "Unable to Mark as Ordered",
+            error?.message || "An unexpected error occurred. Check the browser console and Supabase RPC logs."
         );
-
     } finally {
         isMarkingAsOrdered = false;
-
         if (button) {
             button.disabled = false;
             button.textContent = "Mark as Ordered";
+            button.removeAttribute("aria-busy");
         }
     }
 }
 function closeViewModal() {
+    ++emailViewVersion;
+    emailViewOrder = null;
+    retryEmailId = null;
     const modal = $("viewPurchaseModal");
 
     if (modal) {
@@ -1858,18 +1953,21 @@ document.addEventListener(
         );
 /* Mark Purchase Order as Ordered */
 
-$("markAsOrderedBtn")?.addEventListener(
-    "click",
-    async () => {
-        const button = $("markAsOrderedBtn");
+document.addEventListener("click", async event => {
+    const button = event.target.closest("#markAsOrderedBtn");
+    if (!button || button.disabled) return;
 
-        if (!button || button.disabled) return;
+    event.preventDefault();
+    event.stopPropagation();
 
-        await markPurchaseOrderAsOrdered(
-            button.dataset.orderId
-        );
+    const poId = button.dataset.orderId;
+    if (!poId) {
+        showOrderedMessage("Missing Purchase Order",
+            "The selected Purchase Order ID was not attached to the action button. Close and reopen the order details.");
+        return;
     }
-);
+    await markPurchaseOrderAsOrdered(poId);
+});
         /* Close details drawer */
 
         $("closeViewPurchaseModal")?.addEventListener(
