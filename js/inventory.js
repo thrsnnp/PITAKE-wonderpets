@@ -3901,3 +3901,249 @@ if (document.readyState === "loading") {
     initializeReadOnlyInventoryLayout();
 }
 
+
+// PITAKE RESTOCK FORM V1
+
+import {
+    getCurrentProfile as getRestockProfile,
+    hasPermission as hasRestockPermission
+} from "./permissions.js";
+
+let restockCurrentProfile = null;
+
+document.addEventListener("DOMContentLoaded", async () => {
+
+    const get = id => document.getElementById(id);
+
+    const openBtn = get("openRestockRequestBtn");
+    const modal = get("restockRequestModal");
+    const form = get("restockRequestForm");
+    const itemSelect = get("restockItemSelect");
+    const submitBtn = get("submitRestockRequestBtn");
+    const feedback = get("restockRequestFeedback");
+
+    if (!openBtn || !modal || !form) return;
+
+    let restockItems = [];
+    let submitting = false;
+    let opening = false;
+
+    try {
+        restockCurrentProfile = await getRestockProfile();
+    } catch (error) {
+        console.error("Restock profile error:", error);
+        return;
+    }
+
+    function canRequestRestock() {
+        return hasRestockPermission(
+            restockCurrentProfile,
+            "inventory.restock.create"
+        );
+    }
+
+    if (!canRequestRestock()) return;
+
+    openBtn.hidden = false;
+
+    function showFeedback(message) {
+        feedback.textContent = message;
+        feedback.hidden = false;
+    }
+
+    function clearFeedback() {
+        feedback.textContent = "";
+        feedback.hidden = true;
+    }
+
+    function updateStockPreview() {
+        const item = restockItems.find(
+            entry => String(entry.item_id) === itemSelect.value
+        );
+
+        const current = Number(item?.current_stock || 0);
+        const reserved = Number(item?.reserved_stock || 0);
+        const minimum = Number(item?.minimum_stock || 0);
+
+        get("restockCurrentStock").textContent = current;
+        get("restockReservedStock").textContent = reserved;
+        get("restockAvailableStock").textContent = current - reserved;
+        get("restockMinimumStock").textContent = minimum;
+    }
+
+    async function loadRestockItems() {
+        const { data, error } = await supabase
+            .from("items")
+            .select(`
+                item_id,
+                item_name,
+                unit,
+                current_stock,
+                reserved_stock,
+                minimum_stock
+            `)
+            .eq("is_active", true)
+            .order("item_name");
+
+        if (error) throw error;
+
+        restockItems = data || [];
+
+        itemSelect.replaceChildren(
+            new Option("Select inventory item", "")
+        );
+
+        restockItems.forEach(item => {
+            itemSelect.add(
+                new Option(
+                    `${item.item_name} (${item.unit})`,
+                    String(item.item_id)
+                )
+            );
+        });
+    }
+
+    async function openRestockModal() {
+        if (!canRequestRestock() || opening || submitting) return;
+
+        opening = true;
+        openBtn.disabled = true;
+
+        try {
+            form.reset();
+            clearFeedback();
+
+            await loadRestockItems();
+
+            updateStockPreview();
+
+            modal.classList.remove("hidden");
+            itemSelect.focus();
+
+        } catch (error) {
+            alert("Unable to load inventory: " + error.message);
+        } finally {
+            opening = false;
+            openBtn.disabled = false;
+        }
+    }
+
+    function closeRestockModal() {
+        if (submitting) return;
+
+        modal.classList.add("hidden");
+        form.reset();
+        clearFeedback();
+        updateStockPreview();
+        openBtn.focus();
+    }
+
+    openBtn.addEventListener("click", openRestockModal);
+
+    get("closeRestockRequestBtn")
+        .addEventListener("click", closeRestockModal);
+
+    get("cancelRestockRequestBtn")
+        .addEventListener("click", closeRestockModal);
+
+    itemSelect.addEventListener("change", () => {
+        updateStockPreview();
+        clearFeedback();
+    });
+
+    modal.addEventListener("click", event => {
+        if (event.target === modal) {
+            closeRestockModal();
+        }
+    });
+
+    document.addEventListener("keydown", event => {
+        if (event.key === "Escape" &&
+            !modal.classList.contains("hidden")) {
+            closeRestockModal();
+        }
+    });
+
+    form.addEventListener("submit", async event => {
+
+        event.preventDefault();
+
+        if (!canRequestRestock() || submitting) return;
+
+        clearFeedback();
+
+        const itemId = Number(itemSelect.value);
+
+        const quantity = Number(
+            get("restockRequestedQuantity").value
+        );
+
+        const reason =
+            get("restockRequestReason").value.trim();
+
+        const remarks =
+            get("restockRequestRemarks").value.trim();
+
+        if (
+            !Number.isSafeInteger(itemId) ||
+            itemId <= 0 ||
+            !Number.isInteger(quantity) ||
+            quantity <= 0 ||
+            quantity > 2147483647 ||
+            !reason ||
+            reason.length > 500 ||
+            remarks.length > 1000
+        ) {
+            showFeedback("Please complete all required fields correctly.");
+            return;
+        }
+
+        submitting = true;
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Submitting...";
+
+        let result = null;
+
+        try {
+            const { data, error } = await supabase.rpc(
+                "create_inventory_restock_request",
+                {
+                    p_item_id: itemId,
+                    p_quantity: quantity,
+                    p_reason: reason,
+                    p_remarks: remarks || null
+                }
+            );
+
+            if (error) throw error;
+
+            if (!data?.success) {
+                throw new Error("Request could not be created.");
+            }
+
+            result = data;
+
+        } catch (error) {
+            console.error("Restock submission error:", error);
+            showFeedback(error.message || "Unable to submit request.");
+
+        } finally {
+            submitting = false;
+            submitBtn.disabled = false;
+            submitBtn.textContent = "Submit Request";
+        }
+
+        if (result) {
+            closeRestockModal();
+
+            alert(
+                "Restock request submitted successfully!\n" +
+                "Request Number: " + result.restock_request_number
+            );
+
+            document.dispatchEvent(
+                new CustomEvent("inventory-restock-updated")
+            );
+        }
+    });
+});

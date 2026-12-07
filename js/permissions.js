@@ -122,8 +122,21 @@ export function hasPermission(profile, permission) {
         case "inventory.delete":
             return isAdmin;
 
+        // Independent Inventory Restocking
+        case "inventory.restock.view":
+        case "inventory.restock.create":
+        case "inventory.restock.cancel":
+        case "purchasing.restock.view":
+        case "purchasing.restock.create":
+            return isAdmin ||
+                (isFinancial && (isStaff || isManager));
+
         case "purchasing.view":
             return canAccessModule(profile, "purchasing");
+
+        case "purchasing.approve":
+        case "purchasing.reject":
+            return isAdmin || (isFinancial && isManager);
 
         case "purchasing.create":
         case "purchasing.edit":

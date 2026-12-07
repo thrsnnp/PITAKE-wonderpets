@@ -1043,3 +1043,199 @@
 .po-email-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
 .po-email-actions button[hidden] { display:none!important; }
 .po-email-actions button:disabled { opacity:.6; cursor:not-allowed; }
+
+
+/* PITAKE COMBINED PURCHASE V1 */
+
+.po-breakdown-body {
+    padding-top: 0 !important;
+}
+
+.po-breakdown-card {
+    background: #f8efe5;
+    border: 1px solid #e4d4c5;
+    border-radius: 12px;
+    padding: 16px;
+}
+
+.po-breakdown-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    color: #5b2633;
+    margin-bottom: 14px;
+}
+
+#poPurchaseType {
+    font-size: 11px;
+    font-weight: 600;
+    background: #eadbd0;
+    padding: 5px 10px;
+    border-radius: 20px;
+}
+
+.po-breakdown-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    font-size: 13px;
+    margin: 10px 0;
+    color: #64524b;
+}
+
+.po-breakdown-row strong {
+    color: #5b2633;
+}
+
+.po-breakdown-divider {
+    border-top: 1px solid #e4d4c5;
+    margin: 12px 0;
+}
+
+.po-combined-notice {
+    background: #fff3d8;
+    border: 1px solid #ead4a2;
+    color: #856326;
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 12px;
+    line-height: 1.5;
+    margin-top: 14px;
+}
+
+.po-combined-notice[hidden] {
+    display: none !important;
+}
+
+/* PITAKE PO APPROVAL UI V1 */
+
+.po-approval-section {
+    margin: 20px 0;
+    padding: 20px;
+    border: 1px solid #e8d9cf;
+    border-radius: 14px;
+    background: #fffaf5;
+}
+
+.po-approval-section h3 {
+    color: #602d3c;
+    font-size: 17px;
+    margin-bottom: 10px;
+}
+
+.po-approval-notice {
+    color: #806c70;
+    font-size: 13px;
+    line-height: 1.6;
+    margin-bottom: 14px;
+}
+
+.po-approval-section [hidden] {
+    display: none !important;
+}
+
+.po-approval-section label {
+    display: block;
+    font-weight: 600;
+    font-size: 13px;
+    margin: 14px 0 8px;
+}
+
+#poReviewRemarks {
+    width: 100%;
+    resize: vertical;
+    border: 1px solid #dbc9c5;
+    border-radius: 9px;
+    padding: 12px;
+    background: white;
+    color: #4b343a;
+    font: inherit;
+    font-size: 13px;
+}
+
+#poReviewRemarks:focus {
+    outline: 2px solid #602d3c;
+    outline-offset: 1px;
+}
+
+.po-review-hint {
+    font-size: 12px;
+    color: #806c70;
+    margin: 7px 0 14px;
+}
+
+.po-review-actions {
+    display: flex;
+    gap: 10px;
+}
+
+.po-review-actions button {
+    flex: 1;
+    padding: 12px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.po-reject-btn {
+    border: 1px solid #c88c91;
+    background: #fff5f5;
+    color: #a33d46;
+}
+
+.po-review-actions button:disabled {
+    opacity: .55;
+    cursor: not-allowed;
+}
+
+.po-approval-history {
+    font-size: 13px;
+    color: #806c70;
+    line-height: 1.7;
+}
+
+.po-review-record {
+    padding: 12px;
+    background: #f5ebe2;
+    border-radius: 9px;
+    margin-bottom: 8px;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+#poReviewFeedback {
+    font-size: 13px;
+    margin-top: 10px;
+    color: #602d3c;
+}
+
+.po-item-allocation {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid #e8d9cf;
+}
+
+.po-item-allocation div {
+    padding: 10px;
+    background: #f6eee5;
+    border-radius: 8px;
+}
+
+.po-item-allocation span {
+    display: block;
+    font-size: 11px;
+    color: #806c70;
+    margin-bottom: 4px;
+}
+
+.po-item-allocation strong {
+    color: #602d3c;
+    font-size: 17px;
+}

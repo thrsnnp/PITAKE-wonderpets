@@ -2153,3 +2153,158 @@
     }
 }
 
+
+/* PITAKE RESTOCK FORM V1 */
+
+#openRestockRequestBtn[hidden],
+#restockRequestFeedback[hidden] {
+    display: none !important;
+}
+
+.restock-primary-btn {
+    margin-right: 8px;
+    white-space: nowrap;
+}
+
+.restock-modal-box {
+    width: min(600px, 94vw);
+    max-height: 90vh;
+    overflow-y: auto;
+}
+
+.restock-close-btn {
+    border: 0;
+    background: transparent;
+    color: #5b2633;
+    font-size: 26px;
+    cursor: pointer;
+}
+
+.restock-field {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin-bottom: 16px;
+}
+
+.restock-field label {
+    font-size: 13px;
+    font-weight: 600;
+    color: #5b2633;
+}
+
+.restock-field input,
+.restock-field select,
+.restock-field textarea {
+    width: 100%;
+    padding: 11px 12px;
+    border: 1px solid #dccbc0;
+    border-radius: 8px;
+    background: #fffaf4;
+    color: #3f3030;
+    font: inherit;
+    outline: none;
+}
+
+.restock-field input:focus,
+.restock-field select:focus,
+.restock-field textarea:focus {
+    border-color: #8b5260;
+    box-shadow: 0 0 0 3px rgba(91,38,51,.08);
+}
+
+.restock-field textarea {
+    resize: vertical;
+}
+
+.restock-stock-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 9px;
+    margin-bottom: 20px;
+}
+
+.restock-stock-card {
+    padding: 12px 8px;
+    border: 1px solid #e5d5c8;
+    border-radius: 9px;
+    background: #f8eee3;
+    text-align: center;
+}
+
+.restock-stock-card span {
+    display: block;
+    font-size: 11px;
+    color: #806b60;
+    margin-bottom: 6px;
+}
+
+.restock-stock-card strong {
+    color: #5b2633;
+    font-size: 22px;
+}
+
+.restock-info {
+    padding: 12px;
+    background: #f5ebdf;
+    border-left: 3px solid #a88750;
+    border-radius: 5px;
+    color: #806b60;
+    font-size: 12px;
+    line-height: 1.6;
+    margin-bottom: 14px;
+}
+
+.restock-feedback {
+    padding: 10px;
+    border-radius: 6px;
+    font-size: 13px;
+    background: #fbe9e7;
+    color: #a13b3b;
+    margin-bottom: 12px;
+}
+
+@media (max-width: 600px) {
+    .restock-stock-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+/* PITAKE RESTOCK BUTTON ALIGNMENT V1 */
+
+.inventory-header-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-left: auto;
+    flex-shrink: 0;
+}
+
+#openRestockRequestBtn {
+    margin: 0;
+    background: transparent;
+    color: #5b2633;
+    border: 1px solid #5b2633;
+    box-shadow: none;
+    white-space: nowrap;
+}
+
+#openRestockRequestBtn:hover {
+    background: #ead8d7;
+    color: #5b2633;
+}
+
+#openAddItemBtn {
+    margin: 0;
+    white-space: nowrap;
+}
+
+#openRestockRequestBtn[hidden] {
+    display: none !important;
+}
+
+.inventory-header-actions:has(> #openRestockRequestBtn[hidden]):has(> #openAddItemBtn:is([hidden], .hidden)) {
+    display: none;
+}

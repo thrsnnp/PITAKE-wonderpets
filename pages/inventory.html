@@ -51,12 +51,22 @@
             <h1 class="font-display page-title">Inventory Management<span class="title-dot">.</span></h1>
             <p class="page-subtitle">Monitor supplies, equipment, and rental assets across PITAKE operations.</p>
           </div>
-          <button type="button" class="primary-btn" id="openAddItemBtn">
+          <!-- PITAKE RESTOCK FORM V1 -->
+<!-- PITAKE RESTOCK BUTTON ALIGNMENT V1 -->
+    <div class="inventory-header-actions">
+        <button type="button"
+        class="primary-btn restock-primary-btn"
+        id="openRestockRequestBtn"
+        hidden>
+    + Request Restock
+</button>
+        <button type="button" class="primary-btn" id="openAddItemBtn">
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 5v14M5 12h14" />
             </svg>
             Add Item
           </button>
+    </div>
         </section>
 
         <!-- Stats Grid -->
@@ -1358,5 +1368,134 @@
 
   <script type="module" src="../js/sidebar.js"></script>
   <script type="module" src="../js/inventory.js"></script>
+<div class="inv-modal-backdrop hidden"
+     id="restockRequestModal">
+
+    <div class="inv-modal-box restock-modal-box"
+         role="dialog"
+         aria-modal="true"
+         aria-labelledby="restockModalTitle">
+
+        <div class="inv-modal-header">
+            <div>
+                <p class="font-display inv-modal-title"
+                   id="restockModalTitle">
+                    Request Inventory Restock
+                </p>
+
+                <p class="inv-modal-subtitle">
+                    Request additional inventory without
+                    creating a departmental requisition.
+                </p>
+            </div>
+
+            <button type="button"
+                    class="restock-close-btn"
+                    id="closeRestockRequestBtn"
+                    aria-label="Close">
+                &times;
+            </button>
+        </div>
+
+        <form class="inv-modal-form"
+              id="restockRequestForm">
+
+            <div class="restock-field">
+                <label for="restockItemSelect">
+                    Inventory Item
+                </label>
+
+                <select id="restockItemSelect" required>
+                    <option value="">Select inventory item</option>
+                </select>
+            </div>
+
+            <div class="restock-stock-grid">
+                <div class="restock-stock-card">
+                    <span>Current Stock</span>
+                    <strong id="restockCurrentStock">0</strong>
+                </div>
+
+                <div class="restock-stock-card">
+                    <span>Reserved Stock</span>
+                    <strong id="restockReservedStock">0</strong>
+                </div>
+
+                <div class="restock-stock-card">
+                    <span>Available Stock</span>
+                    <strong id="restockAvailableStock">0</strong>
+                </div>
+
+                <div class="restock-stock-card">
+                    <span>Minimum Stock</span>
+                    <strong id="restockMinimumStock">0</strong>
+                </div>
+            </div>
+
+            <div class="restock-field">
+                <label for="restockRequestedQuantity">
+                    Requested Quantity
+                </label>
+
+                <input type="number"
+                       id="restockRequestedQuantity"
+                       min="1"
+                       max="2147483647"
+                       step="1"
+                       placeholder="Enter quantity"
+                       required>
+            </div>
+
+            <div class="restock-field">
+                <label for="restockRequestReason">
+                    Reason for Restocking
+                </label>
+
+                <textarea id="restockRequestReason"
+                          rows="3"
+                          maxlength="500"
+                          placeholder="Explain why additional stock is needed."
+                          required></textarea>
+            </div>
+
+            <div class="restock-field">
+                <label for="restockRequestRemarks">
+                    Additional Remarks (Optional)
+                </label>
+
+                <textarea id="restockRequestRemarks"
+                          rows="2"
+                          maxlength="1000"
+                          placeholder="Enter additional information."></textarea>
+            </div>
+
+            <div class="restock-info">
+                This request will be forwarded to Purchasing.
+                Inventory quantities will only increase after
+                successful supplier receiving and inspection.
+            </div>
+
+            <p id="restockRequestFeedback"
+               class="restock-feedback"
+               role="status"
+               hidden></p>
+
+            <div class="inv-modal-footer">
+                <button type="button"
+                        class="inv-btn-secondary"
+                        id="cancelRestockRequestBtn">
+                    Cancel
+                </button>
+
+                <button type="submit"
+                        class="primary-btn"
+                        id="submitRestockRequestBtn">
+                    Submit Request
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
 </body>
 </html>

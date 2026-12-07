@@ -1199,6 +1199,7 @@ async function openEditRequisitionModal(requisitionId) {
 // 13B. CANCEL REQUISITION
 // ==========================================
 
+
 async function handleCancelRequisition(requisitionId) {
     const record = requisitionRecords.find(
         item =>
@@ -1210,28 +1211,33 @@ async function handleCancelRequisition(requisitionId) {
         return;
     }
 
-    // Verify that the current user is the original requester.
-    if (String(record.requested_by) !== String(currentUser?.id)) {
+    const isAdmin = currentProfile?.role === "Admin";
+    const isOwnRequest =
+        String(record.requested_by) === String(currentUser?.id);
+
+    // Admin can cancel any request.
+    // Other users can only cancel their own requests.
+    if (!isAdmin && !isOwnRequest) {
         showMessage("You can only cancel your own requisitions.");
         return;
     }
 
-    // Only Pending requisitions can be cancelled.
-    if (record.status !== "Pending") {
+    // Only Pending and Approved requests can be cancelled.
+    if (!["Pending", "Approved"].includes(record.status)) {
         showMessage(
-            "Only Pending requisitions can be cancelled."
+            "Only Pending or Approved requisitions can be cancelled."
         );
         return;
     }
 
     const confirmed = window.confirm(
-        "Are you sure you want to cancel this requisition? This action cannot be undone."
+        "Are you sure you want to cancel this requisition? " +
+        "Cancellation will be blocked if a Purchase Order allocation already exists."
     );
 
     if (!confirmed) return;
 
     const footer = getElement("drawerFooter");
-
     const buttons = footer?.querySelectorAll("button") || [];
 
     buttons.forEach(button => {
@@ -1242,14 +1248,13 @@ async function handleCancelRequisition(requisitionId) {
         const { error } = await supabase.rpc(
             "cancel_requisition",
             {
-                p_requisition_id: requisitionId
+                p_requisition_id: Number(requisitionId)
             }
         );
 
         if (error) throw error;
 
         await loadRequisitions();
-
         await viewRequisitionDetails(requisitionId);
 
         showMessage("Requisition cancelled successfully!");
@@ -1268,153 +1273,6 @@ async function handleCancelRequisition(requisitionId) {
     }
 }
 
-// ==========================================
-// 14. APPROVE / REJECT / EDIT / CANCEL ACTIONS
-// ==========================================
-
-// UPDATED:
-// - Requesters can edit or cancel their own Pending requisitions.
-// - Admin and Head Manager can still approve or reject other users' requests.
-// - Users cannot review their own requisitions.
-
-
-function renderReviewActions(record) {
-    const footer = getElement("drawerFooter");
-
-    if (!footer) return;
-
-    footer.innerHTML = "";
-
-    const role = currentProfile?.role;
-
-    const isAdmin = role === "Admin";
-    const isHeadManager = role === "Head Manager";
-    const isAuthorizedReviewer = isAdmin || isHeadManager;
-
-    const isPending = record.status === "Pending";
-
-    const isOwnRequest =
-        String(record.requested_by) === String(currentUser?.id);
-
-    // REQUESTER ACTIONS
-    if (isOwnRequest && isPending) {
-        footer.innerHTML = `
-            <div class="requester-actions">
-                <p>You can edit or cancel your pending requisition.</p>
-
-                <button
-                    type="button"
-                    class="edit-requisition-btn"
-                    data-requisition-id="${escapeHTML(record.requisition_id)}"
-                >
-                    Edit Requisition
-                </button>
-
-                <button
-                    type="button"
-                    class="cancel-requisition-btn"
-                    data-requisition-id="${escapeHTML(record.requisition_id)}"
-                >
-                    Cancel Requisition
-                </button>
-            </div>
-        `;
-        return;
-    }
-
-    // NON-PENDING REQUISITIONS
-    if (!isPending) {
-        footer.innerHTML = `
-            <p>This requisition has already been reviewed or is no longer pending.</p>
-        `;
-        return;
-    }
-
-    // REVIEWER PERMISSION
-    if (!isAuthorizedReviewer) {
-        footer.innerHTML = `
-            <p>You do not have permission to review requisitions.</p>
-        `;
-        return;
-    }
-
-    // PREVENT SELF-APPROVAL
-    if (isOwnRequest) {
-        footer.innerHTML = `
-            <p>You cannot review your own requisition.</p>
-        `;
-        return;
-    }
-
-    // HEAD MANAGER DEPARTMENT RESTRICTION
-    if (isHeadManager) {
-        const requester = getRequester(record.requested_by);
-
-        if (!requester) {
-            footer.innerHTML = `
-                <p>Unable to verify the requester's department.</p>
-            `;
-            return;
-        }
-
-        const managerDepartment = currentProfile?.department;
-        const requesterDepartment = requester.department;
-
-        if (
-            !managerDepartment ||
-            !requesterDepartment ||
-            managerDepartment !== requesterDepartment
-        ) {
-            footer.innerHTML = `
-                <p>
-                    You can only review requisitions submitted by employees
-                    in your own department.
-                </p>
-            `;
-            return;
-        }
-    }
-
-    // APPROVE / REJECT BUTTONS
-    footer.innerHTML = `
-        <div class="review-actions">
-            <div class="form-group review-remarks-group">
-                <label for="reviewRemarks">
-                    Review Remarks
-                    <span>Optional</span>
-                </label>
-
-                <textarea
-                    id="reviewRemarks"
-                    placeholder="Write your comments or reason for your decision..."
-                    rows="3"
-                ></textarea>
-            </div>
-
-            <div class="review-buttons">
-                <button
-                    type="button"
-                    class="reject-requisition-btn"
-                    data-review-id="${escapeHTML(record.requisition_id)}"
-                    data-decision="Rejected"
-                >
-                    <span class="review-button-icon">×</span>
-                    Reject Request
-                </button>
-
-                <button
-                    type="button"
-                    class="approve-requisition-btn"
-                    data-review-id="${escapeHTML(record.requisition_id)}"
-                    data-decision="Approved"
-                >
-                    <span class="review-button-icon">✓</span>
-                    Approve Request
-                </button>
-            </div>
-        </div>
-    `;
-}
 
 // ==========================================
 // 15. HANDLE REQUISITION REVIEW
@@ -1478,6 +1336,777 @@ async function handleReviewRequisition(requisitionId, decision) {
     }
 }
 
+// ==========================================
+// 15A. RENDER REQUISITION ACTIONS
+// ==========================================
+
+function renderReviewActions(record) {
+    const footer = getElement("drawerFooter");
+
+    if (!footer) return;
+
+    footer.innerHTML = "";
+
+    const role = currentProfile?.role;
+
+    const isAdmin = role === "Admin";
+    const isHeadManager = role === "Head Manager";
+    const isAuthorizedReviewer = isAdmin || isHeadManager;
+
+    const isPending = record.status === "Pending";
+    const isCancellable = ["Pending", "Approved"].includes(record.status);
+
+    const isOwnRequest =
+        String(record.requested_by) === String(currentUser?.id);
+
+    // Admin can cancel any request.
+    // Other users can only cancel their own requests.
+    const canCancel =
+        isCancellable && (isAdmin || isOwnRequest);
+
+    let actionHTML = "";
+
+    // CANCEL BUTTON
+    if (canCancel) {
+        actionHTML += `
+            <div class="requester-actions">
+                <button
+                    type="button"
+                    class="cancel-requisition-btn"
+                    data-requisition-id="${escapeHTML(record.requisition_id)}"
+                >
+                    Cancel Requisition
+                </button>
+            </div>
+        `;
+    }
+
+    // EDIT BUTTON FOR OWN PENDING REQUEST
+    if (isOwnRequest && isPending) {
+        actionHTML += `
+            <div class="requester-actions">
+                <p>You can edit your pending requisition.</p>
+
+                <button
+                    type="button"
+                    class="edit-requisition-btn"
+                    data-requisition-id="${escapeHTML(record.requisition_id)}"
+                >
+                    Edit Requisition
+                </button>
+            </div>
+        `;
+
+        footer.innerHTML = actionHTML;
+        return;
+    }
+
+    // NO REVIEW ACTIONS FOR NON-PENDING REQUESTS
+    if (!isPending) {
+        footer.innerHTML = actionHTML || `
+            <p>This requisition has already been reviewed or is no longer pending.</p>
+        `;
+        return;
+    }
+
+    // REVIEW PERMISSION
+    if (!isAuthorizedReviewer) {
+        footer.innerHTML = actionHTML || `
+            <p>You do not have permission to review requisitions.</p>
+        `;
+        return;
+    }
+
+    // PREVENT SELF-APPROVAL
+    if (isOwnRequest) {
+        footer.innerHTML = actionHTML + `
+            <p>You cannot review your own requisition.</p>
+        `;
+        return;
+    }
+
+    // HEAD MANAGER DEPARTMENT RESTRICTION
+    if (isHeadManager) {
+        const requester = getRequester(record.requested_by);
+
+        if (!requester) {
+            footer.innerHTML = actionHTML + `
+                <p>Unable to verify the requester's department.</p>
+            `;
+            return;
+        }
+
+        const managerDepartment = currentProfile?.department;
+        const requesterDepartment = requester.department;
+
+        if (
+            !managerDepartment ||
+            !requesterDepartment ||
+            managerDepartment !== requesterDepartment
+        ) {
+            footer.innerHTML = actionHTML + `
+                <p>
+                    You can only review requisitions submitted by employees
+                    in your own department.
+                </p>
+            `;
+            return;
+        }
+    }
+
+    // APPROVE / REJECT BUTTONS
+    actionHTML += `
+        <div class="review-actions">
+            <div class="form-group review-remarks-group">
+                <label for="reviewRemarks">
+                    Review Remarks
+                    <span>Optional</span>
+                </label>
+
+                <textarea
+                    id="reviewRemarks"
+                    placeholder="Write your comments or reason for your decision..."
+                    rows="3"
+                ></textarea>
+            </div>
+
+            <div class="review-buttons">
+                <button
+                    type="button"
+                    class="reject-requisition-btn"
+                    data-review-id="${escapeHTML(record.requisition_id)}"
+                    data-decision="Rejected"
+                >
+                    <span class="review-button-icon">×</span>
+                    Reject Request
+                </button>
+
+                <button
+                    type="button"
+                    class="approve-requisition-btn"
+                    data-review-id="${escapeHTML(record.requisition_id)}"
+                    data-decision="Approved"
+                >
+                    <span class="review-button-icon">✓</span>
+                    Approve Request
+                </button>
+            </div>
+        </div>X
+    `;
+
+    footer.innerHTML = actionHTML;
+}
+
+
+// ==========================================
+// 15B. LOAD REQUISITION PROGRESS DATA
+// ==========================================
+
+async function loadRequisitionProgressData(requisitionId, items) {
+    const requisitionItemIds = items.map(
+        item => item.requisition_item_id
+    );
+
+    if (requisitionItemIds.length === 0) {
+        return {
+            allocations: [],
+            poItems: [],
+            purchaseOrders: [],
+            deliveries: [],
+            deliveryItems: []
+        };
+    }
+
+    // 1. LOAD PURCHASE ORDER ALLOCATIONS
+    const {
+        data: allocations,
+        error: allocationError
+    } = await supabase
+        .from("purchase_order_requisition_items")
+        .select(`
+            allocation_id,
+            requisition_item_id,
+            po_item_id,
+            quantity_allocated,
+            quantity_fulfilled,
+            allocation_status
+        `)
+        .in("requisition_item_id", requisitionItemIds);
+
+    if (allocationError) throw allocationError;
+
+    const allocationRecords = allocations || [];
+
+    // 2. LOAD RELATED PURCHASE ORDER ITEMS
+    const poItemIds = [
+        ...new Set(
+            allocationRecords
+                .map(allocation => allocation.po_item_id)
+                .filter(Boolean)
+        )
+    ];
+
+    let poItems = [];
+
+    if (poItemIds.length > 0) {
+        const { data, error } = await supabase
+            .from("purchase_order_items")
+            .select(`
+                po_item_id,
+                po_id,
+                quantity_ordered
+            `)
+            .in("po_item_id", poItemIds);
+
+        if (error) throw error;
+
+        poItems = data || [];
+    }
+
+    // 3. LOAD RELATED PURCHASE ORDERS
+    const poIds = [
+        ...new Set(
+            poItems
+                .map(item => item.po_id)
+                .filter(Boolean)
+        )
+    ];
+
+    let purchaseOrders = [];
+
+    if (poIds.length > 0) {
+        const { data, error } = await supabase
+            .from("purchase_orders")
+            .select(`
+                po_id,
+                po_number,
+                approval_status,
+                purchase_status
+            `)
+            .in("po_id", poIds);
+
+        if (error) throw error;
+
+        purchaseOrders = data || [];
+    }
+
+    // 4. LOAD DELIVERY RECORDS
+    const {
+        data: deliveries,
+        error: deliveryError
+    } = await supabase
+        .from("event_deliveries")
+        .select(`
+            delivery_id,
+            delivery_number,
+            requisition_id,
+            delivery_status
+        `)
+        .eq("requisition_id", requisitionId);
+
+    if (deliveryError) throw deliveryError;
+
+    const deliveryRecords = deliveries || [];
+
+    // 5. LOAD DELIVERY ITEMS
+    const deliveryIds = deliveryRecords.map(
+        delivery => delivery.delivery_id
+    );
+
+    let deliveryItems = [];
+
+    if (deliveryIds.length > 0) {
+        const { data, error } = await supabase
+            .from("delivery_items")
+            .select(`
+                delivery_item_id,
+                delivery_id,
+                item_id,
+                quantity_requested,
+                quantity_prepared,
+                quantity_released,
+                quantity_used,
+                quantity_returned
+            `)
+            .in("delivery_id", deliveryIds);
+
+        if (error) throw error;
+
+        deliveryItems = data || [];
+    }
+
+    return {
+        allocations: allocationRecords,
+        poItems,
+        purchaseOrders,
+        deliveries: deliveryRecords,
+        deliveryItems
+    };
+}
+
+
+// ==========================================
+// 15C. CALCULATE REQUISITION PROGRESS
+// ==========================================
+
+function calculateRequisitionProgress(record, items, progressData) {
+    const {
+        allocations,
+        poItems,
+        purchaseOrders,
+        deliveries,
+        deliveryItems
+    } = progressData;
+
+    const getItemAllocations = requisitionItemId =>
+        allocations.filter(
+            allocation =>
+                String(allocation.requisition_item_id) ===
+                String(requisitionItemId)
+        );
+
+    const getItemDeliveries = itemId =>
+        deliveryItems.filter(
+            deliveryItem =>
+                String(deliveryItem.item_id) === String(itemId)
+        );
+
+    const itemProgress = items.map(item => {
+        const requested = Number(item.requested_quantity || 0);
+        const approved = Number(item.approved_quantity || 0);
+        const available = Number(item.available_quantity || 0);
+        const shortage = Number(item.shortage_quantity || 0);
+
+        const itemAllocations = getItemAllocations(
+            item.requisition_item_id
+        );
+
+        const allocated = itemAllocations.reduce(
+            (total, allocation) =>
+                total + Number(allocation.quantity_allocated || 0),
+            0
+        );
+
+        const fulfilled = itemAllocations.reduce(
+            (total, allocation) =>
+                total + Number(allocation.quantity_fulfilled || 0),
+            0
+        );
+
+        const itemPOItems = poItems.filter(poItem =>
+            itemAllocations.some(
+                allocation =>
+                    String(allocation.po_item_id) ===
+                    String(poItem.po_item_id)
+            )
+        );
+
+        const itemPurchaseOrders = itemPOItems.map(poItem =>
+            purchaseOrders.find(
+                po => String(po.po_id) === String(poItem.po_id)
+            )
+        ).filter(Boolean);
+
+        const itemDeliveryRecords = getItemDeliveries(item.item_id);
+
+        const deliveryRequested = itemDeliveryRecords.reduce(
+            (total, delivery) =>
+                total + Number(delivery.quantity_requested || 0),
+            0
+        );
+
+        const prepared = itemDeliveryRecords.reduce(
+            (total, delivery) =>
+                total + Number(delivery.quantity_prepared || 0),
+            0
+        );
+
+        const released = itemDeliveryRecords.reduce(
+            (total, delivery) =>
+                total + Number(delivery.quantity_released || 0),
+            0
+        );
+
+        const itemDeliveryIds = new Set(
+            itemDeliveryRecords.map(delivery =>
+                String(delivery.delivery_id)
+            )
+        );
+
+        const itemDeliveries = deliveries.filter(delivery =>
+            itemDeliveryIds.has(String(delivery.delivery_id))
+        );
+
+        const purchasingRequired = shortage > 0;
+
+        const purchasingComplete =
+            !purchasingRequired ||
+            allocated > 0;
+
+        const preparationTarget = approved;
+
+        const preparationComplete =
+            preparationTarget > 0 &&
+            prepared >= preparationTarget;
+
+        const releaseComplete =
+            preparationTarget > 0 &&
+            released >= preparationTarget;
+
+        let stage = "Awaiting Approval";
+        let stageDescription = "Waiting for requisition approval.";
+
+        if (record.status === "Rejected") {
+            stage = "Rejected";
+            stageDescription = "This requisition was rejected.";
+
+        } else if (record.status === "Cancelled") {
+            stage = "Cancelled";
+            stageDescription = "This requisition was cancelled.";
+
+        } else if (record.status === "Pending") {
+            stage = "Awaiting Approval";
+            stageDescription = "Waiting for requisition approval.";
+
+        } else if (record.status === "Fulfilled" && releaseComplete) {
+            stage = "Completed";
+            stageDescription = "All approved quantities have been released.";
+
+        } else if (record.status === "Approved") {
+            if (purchasingRequired && allocated === 0) {
+                stage = "Awaiting Purchase Order";
+                stageDescription = "Waiting for a Purchase Order allocation.";
+
+            } else if (purchasingRequired && !purchasingComplete) {
+                stage = "Purchasing";
+                stageDescription = "Waiting for the shortage quantities to be received.";
+
+            } else if (releaseComplete && itemDeliveries.every(
+                delivery => delivery.delivery_status === "Completed"
+            )) {
+                stage = "Completed";
+                stageDescription = "All approved quantities have been released.";
+
+            } else if (preparationComplete) {
+                stage = "Ready for Release";
+                stageDescription = "All approved quantities have been prepared.";
+
+            } else if (prepared > 0 || itemDeliveries.length > 0) {
+                stage = "Preparing Items";
+                stageDescription = "Items are being prepared for release.";
+
+            } else if (purchasingRequired && purchasingComplete) {
+                stage = "Preparing Items";
+                stageDescription = "Shortage quantities have been received. Preparation can proceed.";
+
+            } else {
+                stage = "Preparing Items";
+                stageDescription = "Approved items are ready for preparation.";
+            }
+        }
+
+        return {
+            requisitionItemId: item.requisition_item_id,
+            itemId: item.item_id,
+            itemName: item.item_name,
+            requested,
+            approved,
+            available,
+            shortage,
+            allocated,
+            fulfilled,
+            deliveryRequested,
+            prepared,
+            released,
+            purchasingRequired,
+            purchasingComplete,
+            preparationComplete,
+            releaseComplete,
+            stage,
+            stageDescription,
+            purchaseOrders: itemPurchaseOrders,
+            deliveries: itemDeliveries
+        };
+    });
+
+    const activeItems = itemProgress.filter(
+        item => !["Rejected", "Cancelled"].includes(item.stage)
+    );
+
+    const hasShortage = activeItems.some(
+        item => item.purchasingRequired
+    );
+
+    const allReleased =
+        activeItems.length > 0 &&
+        activeItems.every(item => item.releaseComplete);
+
+    const allDeliveriesCompleted =
+        activeItems.length > 0 &&
+        activeItems.every(item =>
+            item.deliveries.length > 0 &&
+            item.deliveries.every(
+                delivery => delivery.delivery_status === "Completed"
+            )
+        );
+
+    let overallStage = "Awaiting Approval";
+    let overallDescription = "Waiting for requisition approval.";
+
+    if (record.status === "Rejected") {
+        overallStage = "Rejected";
+        overallDescription = "This requisition was rejected.";
+
+    } else if (record.status === "Cancelled") {
+        overallStage = "Cancelled";
+        overallDescription = "This requisition was cancelled.";
+
+    } else if (record.status === "Pending") {
+        overallStage = "Awaiting Approval";
+
+    } else if (
+        record.status === "Fulfilled" &&
+        allReleased &&
+        allDeliveriesCompleted
+    ) {
+        overallStage = "Completed";
+        overallDescription = "All approved quantities have been released and delivery is completed.";
+
+    } else if (activeItems.some(
+        item =>
+            item.purchasingRequired &&
+            item.allocated === 0
+    )) {
+        overallStage = "Awaiting Purchase Order";
+        overallDescription = "Some items still need a Purchase Order.";
+
+    } else if (activeItems.some(
+        item =>
+            item.purchasingRequired &&
+            !item.purchasingComplete
+    )) {
+        overallStage = "Purchasing";
+        overallDescription = "Some shortage quantities are still being purchased.";
+
+    } else if (allReleased) {
+        overallStage = "Delivery in Progress";
+        overallDescription = "All quantities have been released. Delivery completion is being finalized.";
+
+    } else if (activeItems.some(item => item.prepared > 0)) {
+        overallStage = "Preparing Items";
+        overallDescription = "Items are currently being prepared for release.";
+
+    } else if (hasShortage) {
+        overallStage = "Preparing Items";
+        overallDescription = "Purchasing requirements have been fulfilled. Preparation can proceed.";
+
+    } else {
+        overallStage = "Preparing Items";
+        overallDescription = "Approved items are ready for preparation.";
+    }
+
+    return {
+        overallStage,
+        overallDescription,
+        itemProgress,
+        hasShortage
+    };
+}
+
+
+
+// ==========================================
+// 15D. RENDER REQUISITION PROGRESS TRACKER
+// ==========================================
+
+function renderRequisitionProgressTracker(progress) {
+    const {
+        overallStage,
+        overallDescription,
+        itemProgress,
+        hasShortage
+    } = progress;
+
+    const stages = [
+        {
+            name: "Awaiting Approval",
+            description: "Request submitted"
+        },
+        ...(hasShortage ? [
+            {
+                name: "Awaiting Purchase Order",
+                description: "Waiting for PO"
+            }
+        ] : []),
+        {
+            name: "Preparing Items",
+            description: "Items being prepared"
+        },
+        {
+            name: "Ready for Release",
+            description: "Prepared for issuance"
+        },
+        {
+            name: "Completed",
+            description: "Items released"
+        }
+    ];
+
+    const stageAliases = {
+        "Delivery in Progress": "Ready for Release"
+    };
+
+    const displayedStage =
+        stageAliases[overallStage] || overallStage;
+
+    const currentIndex = stages.findIndex(
+        stage => stage.name === displayedStage
+    );
+
+    const isTerminal =
+        ["Rejected", "Cancelled"].includes(overallStage);
+
+    const isCompleted = overallStage === "Completed";
+
+    const trackerHTML = isTerminal
+        ? `
+            <div class="progress-terminal-state ${getStatusClass(overallStage)}">
+                <strong>${escapeHTML(overallStage)}</strong>
+                <p>${escapeHTML(overallDescription)}</p>
+            </div>
+        `
+        : `
+            <div class="requisition-progress-timeline">
+                ${stages.map((stage, index) => {
+                    const isDone =
+                        isCompleted || index < currentIndex;
+
+                    const isCurrent =
+                        !isCompleted && index === currentIndex;
+
+                    const stateClass = isDone
+                        ? "completed"
+                        : isCurrent
+                            ? "current"
+                            : "upcoming";
+
+                    return `
+                        <div class="progress-step ${stateClass}">
+                            <div class="progress-step-indicator">
+                                ${isDone ? "✓" : index + 1}
+                            </div>
+
+                            <div class="progress-step-content">
+                                <strong>${escapeHTML(stage.name)}</strong>
+                                <small>${escapeHTML(stage.description)}</small>
+                            </div>
+                        </div>
+                    `;
+                }).join("")}
+            </div>
+        `;
+
+    const itemCards = itemProgress.map((item, index) => {
+        const itemStage = item.stage;
+
+        const purchasingText = item.purchasingRequired
+            ? `
+                <div class="progress-item-metric">
+                    <span>Shortage</span>
+                    <strong>${item.shortage}</strong>
+                </div>
+
+                <div class="progress-item-metric">
+                    <span>PO Allocated</span>
+                    <strong>${item.allocated} / ${item.shortage}</strong>
+                </div>
+            `
+            : `
+                <div class="progress-item-metric">
+                    <span>Purchasing</span>
+                    <strong>Not Required</strong>
+                </div>
+            `;
+
+        return `
+            <article class="progress-item-card">
+                <div class="progress-item-header">
+                    <div>
+                        <small>ITEM ${String(index + 1).padStart(2, "0")}</small>
+                        <h4>${escapeHTML(item.itemName)}</h4>
+                    </div>
+
+                    <span class="progress-item-status ${getStatusClass(itemStage)}">
+                        ${escapeHTML(itemStage)}
+                    </span>
+                </div>
+
+                <div class="progress-item-metrics">
+                    <div class="progress-item-metric">
+                        <span>Approved</span>
+                        <strong>${item.approved}</strong>
+                    </div>
+
+                    ${purchasingText}
+
+                    <div class="progress-item-metric">
+                        <span>Prepared</span>
+                        <strong>${item.prepared} / ${item.approved}</strong>
+                    </div>
+
+                    <div class="progress-item-metric">
+                        <span>Released</span>
+                        <strong>${item.released} / ${item.approved}</strong>
+                    </div>
+                </div>
+            </article>
+        `;
+    }).join("");
+
+    return `
+        <section class="drawer-section requisition-progress-section">
+
+            <div class="drawer-section-heading">
+                <span class="drawer-section-icon">05</span>
+
+                <div>
+                    <h3>Requisition Progress</h3>
+                    <p>Track this request from approval to completion.</p>
+                </div>
+            </div>
+
+            <div class="requisition-progress-card">
+
+                <div class="progress-overview">
+                    <div>
+                        <span class="progress-label">CURRENT STAGE</span>
+                        <h3>${escapeHTML(overallStage)}</h3>
+                        <p>${escapeHTML(overallDescription)}</p>
+                    </div>
+                </div>
+
+                ${trackerHTML}
+
+            </div>
+
+            <div class="progress-items-heading">
+                <h4>Item Progress</h4>
+                <p>Individual progress for each requested item.</p>
+            </div>
+
+            <div class="progress-items-list">
+                ${itemCards || `
+                    <p class="drawer-no-items">
+                        No item progress is available.
+                    </p>
+                `}
+            </div>
+
+        </section>
+    `;
+}
+
+
 
 // ==========================================
 // 16. VIEW REQUISITION DETAILS
@@ -1537,6 +2166,24 @@ async function viewRequisitionDetails(requisitionId) {
             };
         });
 
+
+        // LOAD PURCHASING AND DELIVERY PROGRESS
+        const progressData = await loadRequisitionProgressData(
+            record.requisition_id,
+            itemDetails
+        );
+
+        // CALCULATE OVERALL AND PER-ITEM PROGRESS
+        const requisitionProgress = calculateRequisitionProgress(
+            record,
+            itemDetails,
+            progressData
+        );
+
+        // GENERATE TRACKER HTML
+        const progressTrackerHTML =
+            renderRequisitionProgressTracker(requisitionProgress);
+
         const status = record.status || "Pending";
         const statusClass = getStatusClass(status);
 
@@ -1589,6 +2236,8 @@ async function viewRequisitionDetails(requisitionId) {
                 </div>
 
             </section>
+
+            ${progressTrackerHTML}
 
 
             <!-- REQUESTER INFORMATION -->
@@ -1792,7 +2441,6 @@ async function viewRequisitionDetails(requisitionId) {
         `;
     }
 }
-
 
 // ==========================================
 // 17. LOGOUT

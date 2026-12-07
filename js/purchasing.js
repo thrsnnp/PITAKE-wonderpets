@@ -650,6 +650,9 @@ supabase
     .select(`
         po_item_id,
         requisition_item_id,
+        quantity_allocated,
+        quantity_fulfilled,
+        allocation_status,
         purchase_order_items!inner (
             po_id
         ),
@@ -981,6 +984,38 @@ if (markAsOrderedBtn) {
 
                 card.append(top, details);
 
+                const allocated = purchaseOrderRequisitions
+                    .filter(row =>
+                        String(row.po_item_id) ===
+                        String(entry.po_item_id)
+                    )
+                    .reduce((sum, row) =>
+                        sum + Number(row.quantity_allocated || 0), 0);
+
+                const ordered = Number(entry.quantity_ordered || 0);
+                const restock = ordered - allocated;
+
+                const breakdown = document.createElement("div");
+                breakdown.className = "po-item-allocation";
+
+                if (restock >= 0) {
+                    breakdown.innerHTML = `
+                        <div>
+                            <span>Requisition Allocation</span>
+                            <strong>${allocated}</strong>
+                        </div>
+                        <div>
+                            <span>Inventory Restocking</span>
+                            <strong>${restock}</strong>
+                        </div>
+                    `;
+                } else {
+                    breakdown.textContent =
+                        "Allocation requires verification.";
+                }
+
+                card.appendChild(breakdown);
+
                 viewItems.appendChild(card);
             });
         }
@@ -988,6 +1023,7 @@ if (markAsOrderedBtn) {
 
     viewModal.hidden = false;
     void loadPoEmail(order);
+    void loadPurchaseApproval(order);
 
     $("closeViewPurchaseModal")?.focus();
 }
@@ -1212,6 +1248,8 @@ async function markPurchaseOrderAsOrdered(poId) {
     }
 }
 function closeViewModal() {
+    ++poReviewVersion;
+    currentReviewOrder = null;
     ++emailViewVersion;
     emailViewOrder = null;
     retryEmailId = null;
@@ -1235,7 +1273,64 @@ async function fetchInventoryPrice(entry) {
     if (data?.unit_cost == null || !Number.isFinite(price) || price < 0) throw new Error("Inventory price unavailable.");
     return Number(price.toFixed(2));
 }
+/* PITAKE COMBINED PURCHASE V1 */
+
+function updateCombinedPurchaseBreakdown() {
+    const quantity = Number($("purchaseQuantity")?.value);
+
+    const valid =
+        Number.isSafeInteger(quantity) &&
+        quantity > 0 &&
+        quantity <= 2147483647;
+
+    const shortage = selectedRequisitionItem
+        ? Math.max(0, remainingShortage(selectedRequisitionItem))
+        : 0;
+
+    const allocated = valid
+        ? Math.min(quantity, shortage)
+        : 0;
+
+    const restock = valid
+        ? Math.max(0, quantity - allocated)
+        : 0;
+
+    const unitCost = Number($("purchaseUnitCost")?.value);
+
+    setText("poRemainingShortage", shortage);
+    setText("poAllocatedQuantity", allocated);
+    setText("poRestockQuantity", restock);
+
+    setText(
+        "poAllocatedCost",
+        inventoryPriceReady
+            ? formatPeso(allocated * unitCost)
+            : "—"
+    );
+
+    setText(
+        "poRestockCost",
+        inventoryPriceReady
+            ? formatPeso(restock * unitCost)
+            : "—"
+    );
+
+    setText(
+        "poPurchaseType",
+        restock > 0
+            ? "Combined Purchase"
+            : "Requisition Shortage"
+    );
+
+    const notice = $("poCombinedApprovalNotice");
+
+    if (notice) {
+        notice.hidden = restock === 0;
+    }
+}
+
 function updateEstimatedTotal() {
+    updateCombinedPurchaseBreakdown();
     const quantity = Number($("purchaseQuantity").value);
     setText("purchaseEstimatedTotal", inventoryPriceReady && Number.isSafeInteger(quantity) && quantity > 0 ? formatPeso(quantity * Number($("purchaseUnitCost").value)) : "—");
 }
@@ -1426,7 +1521,7 @@ function openPOFromRequisition(button) {
 
     quantityInput.value = shortage;
     quantityInput.min = "1";
-    quantityInput.max = String(shortage);
+    quantityInput.max = "2147483647";
     quantityInput.step = "1";
 
     costInput.value = "";
@@ -1483,7 +1578,18 @@ function showPOConfirmation(details) {
             <div><strong>Quantity:</strong>
                 ${escapeHTML(details.quantity)}
             </div>
-            <div><strong>Unit Cost:</strong>
+            <div><strong>For requisition:</strong>
+    ${escapeHTML(details.allocated)}
+</div>
+<div><strong>For inventory restocking:</strong>
+    ${escapeHTML(details.restock)}
+</div>
+<div><strong>Approval:</strong>
+    ${details.restock > 0
+        ? "Pending Approval"
+        : "Automatically Approved"}
+</div>
+<div><strong>Unit Cost:</strong>
                 ${formatPeso(details.unitCost)}
             </div>
             <div><strong>Total:</strong>
@@ -1591,10 +1697,10 @@ async function submitPurchaseOrder(event) {
         requestQuantities(selectedRequisitionItem).invalid ||
         !Number.isInteger(quantity) ||
         quantity < 1 ||
-        quantity > remaining
+        quantity > 2147483647 || remaining <= 0
     ) {
         alert(
-            `Quantity must be between 1 and ${remaining}.`
+            "Enter a valid positive purchase quantity."
         );
 
         return;
@@ -1631,6 +1737,8 @@ async function submitPurchaseOrder(event) {
 isSubmittingPurchase = true;
 let confirmed = false;
 try { confirmed = await showPOConfirmation({
+    allocated: Math.min(quantity, remaining),
+    restock: Math.max(0, quantity - remaining),
     requisition:
         selectedRequisition.requisition_number,
     item:
@@ -1675,7 +1783,7 @@ try { confirmed = await showPOConfirmation({
         await loadPurchaseRequests();
         const request = purchaseRequestRecords.find(r => r.requisition_items.some(e => String(e.requisition_item_id) === entryId));
         const entry = request?.requisition_items.find(e => String(e.requisition_item_id) === entryId);
-        if (!request || request.status !== "Approved" || requestQuantities(entry).invalid || quantity > remainingShortage(entry)) {
+        if (!request || request.status !== "Approved" || requestQuantities(entry).invalid || remainingShortage(entry) !== remaining) {
             $("purchaseModal").hidden = true;
             resetPurchaseForm();
             throw new Error("Requisition availability changed. Reopen the purchase request and review its remaining shortage.");
@@ -2126,3 +2234,196 @@ document.addEventListener("DOMContentLoaded", async () => {
         finally { savingSupplier = false; $("saveSupplierBtn").disabled = false; }
     });
 });
+
+
+/* PITAKE PO APPROVAL UI V1 */
+
+let currentReviewOrder = null;
+let poReviewVersion = 0;
+let poReviewBusy = false;
+
+function canReviewPurchase(order) {
+    if (!order || !purchasingProfile) return false;
+
+    if (order.approval_status !== "Pending" ||
+        order.purchase_status !== "Pending" ||
+        order.payment_status !== "Unpaid") {
+        return false;
+    }
+
+    if (!allowed("purchasing.approve")) return false;
+
+    if (purchasingProfile.role !== "Admin" &&
+        String(order.created_by) ===
+        String(purchasingProfile.id)) {
+        return false;
+    }
+
+    return true;
+}
+
+async function loadPurchaseApproval(order) {
+    const version = ++poReviewVersion;
+
+    currentReviewOrder = order;
+
+    const controls = $("poApprovalControls");
+    const history = $("poApprovalHistory");
+
+    controls.hidden = !canReviewPurchase(order);
+
+    $("approvePurchaseBtn").disabled = poReviewBusy;
+    $("rejectPurchaseBtn").disabled = poReviewBusy;
+    $("poReviewRemarks").value = "";
+    $("poReviewFeedback").textContent = "";
+
+    if (order.approval_status === "Pending") {
+        $("poApprovalNotice").textContent =
+            canReviewPurchase(order)
+                ? "Review the full purchase amount and quantity breakdown before making a decision."
+                : "This purchase is awaiting an authorized review.";
+    } else {
+        $("poApprovalNotice").textContent =
+            `Approval status: ${order.approval_status}`;
+    }
+
+    history.textContent = "Loading approval history...";
+
+    try {
+        const { data, error } = await supabase
+            .from("purchase_order_approvals")
+            .select("reviewed_by,decision,remarks,reviewed_at")
+            .eq("po_id", order.po_id)
+            .order("reviewed_at", { ascending: false });
+
+        if (version !== poReviewVersion) return;
+        if (error) throw error;
+
+        history.replaceChildren();
+
+        if (!data?.length) {
+            history.textContent =
+                "No manual approval history recorded.";
+            return;
+        }
+
+        for (const review of data) {
+            const record = document.createElement("div");
+            record.className = "po-review-record";
+
+            const reviewer = getCreatorName(review.reviewed_by);
+
+            record.textContent = [
+                review.decision,
+                `Reviewed by: ${reviewer}`,
+                `Date: ${formatDate(review.reviewed_at)}`,
+                `Remarks: ${review.remarks || "None"}`
+            ].join("\n");
+
+            history.appendChild(record);
+        }
+
+    } catch (error) {
+        if (version !== poReviewVersion) return;
+
+        console.error("Approval history:", error);
+        history.textContent =
+            "Unable to load approval history.";
+    }
+}
+
+async function submitPurchaseReview(decision) {
+    const order = currentReviewOrder;
+
+    if (poReviewBusy || !canReviewPurchase(order)) return;
+
+    const permission = decision === "Approved"
+        ? "purchasing.approve"
+        : "purchasing.reject";
+
+    if (!requireAction(permission)) return;
+
+    const remarks = $("poReviewRemarks").value.trim();
+    const feedback = $("poReviewFeedback");
+
+    if (decision === "Rejected" && !remarks) {
+        feedback.textContent =
+            "Please provide a rejection reason.";
+        $("poReviewRemarks").focus();
+        return;
+    }
+
+    const action = decision === "Approved"
+        ? "Approve"
+        : "Reject";
+
+    if (!window.confirm(
+        `${action} ${order.po_number} for ${formatPeso(order.total_amount)}?`
+    )) return;
+
+    poReviewBusy = true;
+
+    $("approvePurchaseBtn").disabled = true;
+    $("rejectPurchaseBtn").disabled = true;
+
+    feedback.textContent = "Submitting review...";
+
+    try {
+        const { data, error } = await supabase.rpc(
+            "review_purchase_order",
+            {
+                p_po_id: order.po_id,
+                p_decision: decision,
+                p_remarks: remarks || null
+            }
+        );
+
+        if (error) throw error;
+
+        if (data?.success === false) {
+            throw new Error(
+                data.message || "Review was not completed."
+            );
+        }
+
+        await Promise.all([
+            loadPurchasingData(),
+            loadPurchaseRequests()
+        ]);
+
+        if (String(currentReviewOrder?.po_id) ===
+            String(order.po_id)) {
+            closeViewModal();
+        }
+
+        showOrderedMessage(
+            `Purchase ${decision}`,
+            `${order.po_number} has been reviewed.`
+        );
+
+    } catch (error) {
+        console.error("Purchase review failed:", error);
+
+        if (String(currentReviewOrder?.po_id) ===
+            String(order.po_id)) {
+            feedback.textContent =
+                error.message || "Unable to review purchase.";
+        }
+
+    } finally {
+        poReviewBusy = false;
+
+        $("approvePurchaseBtn").disabled = false;
+        $("rejectPurchaseBtn").disabled = false;
+    }
+}
+
+$("approvePurchaseBtn")?.addEventListener(
+    "click",
+    () => submitPurchaseReview("Approved")
+);
+
+$("rejectPurchaseBtn")?.addEventListener(
+    "click",
+    () => submitPurchaseReview("Rejected")
+);
