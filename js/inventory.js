@@ -1082,12 +1082,10 @@ async function loadInventoryStats() {
     ).length;
 
     const lowStock = data.filter(item => {
-        const available =
-            Number(item.current_stock) -
-            Number(item.reserved_stock);
+        const total = Number(item.current_stock);
+        const minimum = Number(item.minimum_stock);
 
-        return available > 0 &&
-               available <= Number(item.minimum_stock);
+        return total > 0 && total <= minimum;
     }).length;
 
     const outOfStock = data.filter(item =>
@@ -4146,4 +4144,654 @@ document.addEventListener("DOMContentLoaded", async () => {
             );
         }
     });
+});
+
+// PITAKE RESTOCK HISTORY V1
+
+document.addEventListener("DOMContentLoaded", async () => {
+
+    const get = id => document.getElementById(id);
+
+    const tab = get("inventoryRestockTab");
+    const panel = get("inventoryRestockPanel");
+    const normalPanel = get("inventoryNormalPanel");
+    const shortagePanel = get("inventoryShortagePanel");
+    const shortageTab = get("inventoryShortageTab");
+    const dialog = get("restockHistoryDialog");
+    const cancelForm = get("restockCancellationForm");
+    const feedback = get("restockHistoryFeedback");
+
+    if (!tab || !panel || !normalPanel ||
+        !shortagePanel || !shortageTab || !dialog) {
+        console.error("Restock history elements missing.");
+        return;
+    }
+
+    let profile;
+
+    try {
+        profile = await getRestockProfile();
+    } catch (error) {
+        console.error("Restock history profile error:", error);
+        return;
+    }
+
+    if (!hasRestockPermission(
+        profile,
+        "inventory.restock.view"
+    )) return;
+
+    let requests = [];
+    let selectedRequest = null;
+    let currentPage = 1;
+    let loading = false;
+    let reloadRequested = false;
+    let cancelling = false;
+    let loaded = false;
+
+    const pageSize = 10;
+
+    const categoryTabs =
+        document.querySelectorAll(".inv-tab");
+
+    const openStatuses = [
+        "Pending",
+        "Processing",
+        "Ordered",
+        "Partially Received"
+    ];
+
+    const progressStatuses = [
+        "Processing",
+        "Ordered",
+        "Partially Received"
+    ];
+
+    function canCancel(request) {
+
+        if (!hasRestockPermission(
+            profile,
+            "inventory.restock.cancel"
+        )) return false;
+
+        const authorized =
+            profile.role === "Admin" ||
+            (
+                profile.role === "Head Manager" &&
+                profile.department === "Financial"
+            ) ||
+            request.requested_by === profile.id;
+
+        return authorized &&
+            request.request_status === "Pending" &&
+            request.received === 0 &&
+            request.committed === 0;
+    }
+
+    function formatDate(value) {
+        if (!value) return "-";
+
+        return new Date(value).toLocaleDateString(
+            "en-PH",
+            {
+                year: "numeric",
+                month: "short",
+                day: "numeric",
+                timeZone: "Asia/Manila"
+            }
+        );
+    }
+
+    // Retrieve all pages rather than silently
+    // stopping at the Supabase row limit.
+
+    async function fetchAll(buildQuery) {
+
+        const rows = [];
+        const batchSize = 500;
+
+        for (let offset = 0; ; offset += batchSize) {
+
+            const { data, error } = await buildQuery()
+                .range(offset, offset + batchSize - 1);
+
+            if (error) throw error;
+
+            rows.push(...(data || []));
+
+            if (!data || data.length < batchSize) break;
+        }
+
+        return rows;
+    }
+
+    async function loadRequests() {
+
+        if (loading) {
+            reloadRequested = true;
+            return;
+        }
+
+        loading = true;
+
+        const refreshBtn = get("refreshRestockHistoryBtn");
+
+        refreshBtn.disabled = true;
+        refreshBtn.textContent = "Refreshing...";
+        feedback.textContent = "";
+
+        try {
+
+            const [requestRows, allocationRows] =
+                await Promise.all([
+
+                    fetchAll(() => supabase
+                        .from("inventory_restock_requests")
+                        .select(`
+                            restock_request_id,
+                            restock_request_number,
+                            item_id,
+                            requested_by,
+                            requested_quantity,
+                            reason,
+                            remarks,
+                            request_status,
+                            requested_at,
+                            completed_at,
+                            current_stock_snapshot,
+                            reserved_stock_snapshot,
+                            minimum_stock_snapshot,
+                            items(item_name,unit)
+                        `)
+                        .order("restock_request_id", {
+                            ascending: false
+                        })
+                    ),
+
+                    fetchAll(() => supabase
+                        .from("inventory_restock_purchase_items")
+                        .select(`
+                            restock_allocation_id,
+                            restock_request_id,
+                            quantity_allocated,
+                            quantity_fulfilled,
+                            allocation_status,
+                            purchase_order_items(
+                                purchase_orders(
+                                    po_number,
+                                    approval_status,
+                                    purchase_status
+                                )
+                            )
+                        `)
+                        .order("restock_allocation_id")
+                    )
+                ]);
+
+            const grouped = new Map();
+
+            for (const allocation of allocationRows) {
+
+                const key = String(
+                    allocation.restock_request_id
+                );
+
+                if (!grouped.has(key)) {
+                    grouped.set(key, []);
+                }
+
+                grouped.get(key).push(allocation);
+            }
+
+            requests = requestRows.map(request => {
+
+                const allocations = grouped.get(
+                    String(request.restock_request_id)
+                ) || [];
+
+                let received = 0;
+                let committed = 0;
+
+                for (const allocation of allocations) {
+
+                    const fulfilled = Number(
+                        allocation.quantity_fulfilled
+                    );
+
+                    const po = allocation
+                        .purchase_order_items
+                        ?.purchase_orders;
+
+                    if (!po) {
+                        throw new Error(
+                            "Linked purchase order data is unavailable."
+                        );
+                    }
+
+                    received += fulfilled;
+
+                    const active =
+                        allocation.allocation_status === "Active" &&
+                        po.approval_status !== "Rejected" &&
+                        po.purchase_status !== "Cancelled";
+
+                    committed += active
+                        ? Number(allocation.quantity_allocated)
+                        : fulfilled;
+                }
+
+                return {
+                    ...request,
+                    received,
+                    committed,
+                    remaining: Math.max(
+                        0,
+                        Number(request.requested_quantity) - received
+                    ),
+                    allocations
+                };
+            });
+
+            loaded = true;
+            renderRequests();
+
+        } catch (error) {
+
+            console.error("Restock history error:", error);
+
+            loaded = false;
+
+            feedback.textContent =
+                "Unable to load restock requests: " +
+                error.message;
+
+            get("restockHistoryBody").innerHTML = `
+                <tr>
+                    <td colspan="9">
+                        Request data unavailable.
+                        Please click Refresh.
+                    </td>
+                </tr>
+            `;
+
+            [
+                "inventoryRestockCount",
+                "restockTotalCount",
+                "restockPendingCount",
+                "restockProcessingCount",
+                "restockCompletedCount"
+            ].forEach(id => {
+                get(id).textContent = "-";
+            });
+
+            get("restockHistoryPrev").disabled = true;
+            get("restockHistoryNext").disabled = true;
+
+        } finally {
+
+            loading = false;
+            refreshBtn.disabled = false;
+            refreshBtn.textContent = "Refresh";
+
+            if (reloadRequested) {
+                reloadRequested = false;
+                void loadRequests();
+            }
+        }
+    }
+
+    function renderRequests() {
+
+        if (!loaded) return;
+
+        const search = get("restockHistorySearch")
+            .value.trim().toLowerCase();
+
+        const status =
+            get("restockHistoryStatus").value;
+
+        get("inventoryRestockCount").textContent =
+            requests.filter(r =>
+                openStatuses.includes(r.request_status)
+            ).length;
+
+        get("restockTotalCount").textContent =
+            requests.length;
+
+        get("restockPendingCount").textContent =
+            requests.filter(r =>
+                r.request_status === "Pending"
+            ).length;
+
+        get("restockProcessingCount").textContent =
+            requests.filter(r =>
+                progressStatuses.includes(r.request_status)
+            ).length;
+
+        get("restockCompletedCount").textContent =
+            requests.filter(r =>
+                r.request_status === "Completed"
+            ).length;
+
+        const filtered = requests.filter(request => {
+
+            const text = [
+                request.restock_request_number,
+                request.items?.item_name,
+                request.reason
+            ].join(" ").toLowerCase();
+
+            return text.includes(search) &&
+                (!status || request.request_status === status);
+        });
+
+        const pages = Math.max(
+            1,
+            Math.ceil(filtered.length / pageSize)
+        );
+
+        currentPage = Math.max(
+            1,
+            Math.min(currentPage, pages)
+        );
+
+        const start = (currentPage - 1) * pageSize;
+
+        const visible = filtered.slice(
+            start,
+            start + pageSize
+        );
+
+        get("restockHistoryPageInfo").textContent =
+            `Page ${currentPage} of ${pages} - ` +
+            `${filtered.length} requests`;
+
+        get("restockHistoryPrev").disabled =
+            currentPage <= 1;
+
+        get("restockHistoryNext").disabled =
+            currentPage >= pages;
+
+        get("restockHistoryBody").innerHTML =
+            visible.length === 0
+                ? `<tr>
+                    <td colspan="9">
+                        No restock requests found.
+                    </td>
+                   </tr>`
+                : visible.map(request => `
+
+                    <tr>
+                        <td>
+                            <strong>
+                                ${escapeHTML(
+                                    request.restock_request_number
+                                )}
+                            </strong>
+                        </td>
+
+                        <td>
+                            ${escapeHTML(
+                                request.items?.item_name ||
+                                "Item #" + request.item_id
+                            )}
+                        </td>
+
+                        <td>
+                            ${escapeHTML(
+                                formatDate(request.requested_at)
+                            )}
+                        </td>
+
+                        <td>${Number(request.requested_quantity)}</td>
+                        <td>${request.committed}</td>
+                        <td>${request.received}</td>
+                        <td>${request.remaining}</td>
+
+                        <td>
+                            <span class="restock-status"
+                                  data-status="${escapeHTML(
+                                      request.request_status
+                                  )}">
+                                ${escapeHTML(
+                                    request.request_status
+                                )}
+                            </span>
+                        </td>
+
+                        <td>
+                            <button type="button"
+                                    class="restock-view-btn"
+                                    data-restock-id="${escapeHTML(
+                                        request.restock_request_id
+                                    )}">
+                                View Details
+                            </button>
+                        </td>
+                    </tr>
+
+                `).join("");
+    }
+
+    function openDetails(request) {
+
+        selectedRequest = request;
+
+        const purchaseNumbers = [
+            ...new Set(
+                request.allocations.map(a =>
+                    a.purchase_order_items
+                        ?.purchase_orders?.po_number
+                ).filter(Boolean)
+            )
+        ].join(", ");
+
+        const fields = [
+            ["Request Number", request.restock_request_number],
+            ["Inventory Item", request.items?.item_name],
+            ["Status", request.request_status],
+            ["Requested Quantity", request.requested_quantity],
+            ["Committed Quantity", request.committed],
+            ["Received Quantity", request.received],
+            ["Remaining to Receive", request.remaining],
+            [
+                "Available Stock at Request",
+                Number(request.current_stock_snapshot) -
+                Number(request.reserved_stock_snapshot)
+            ],
+            ["Minimum Stock at Request", request.minimum_stock_snapshot],
+            ["Linked Purchase Orders", purchaseNumbers || "None"],
+            ["Reason", request.reason],
+            ["Remarks", request.remarks || "None"],
+            ["Requested Date", formatDate(request.requested_at)],
+            ["Completed Date", formatDate(request.completed_at)]
+        ];
+
+        get("restockHistoryDetails").innerHTML =
+            fields.map(([label, value]) => `
+                <div class="restock-detail-row">
+                    <span>${escapeHTML(label)}</span>
+                    <strong>${escapeHTML(value ?? "-")}</strong>
+                </div>
+            `).join("");
+
+        cancelForm.reset();
+        cancelForm.hidden = !canCancel(request);
+
+        get("restockCancellationFeedback").textContent = "";
+
+        if (!dialog.open) {
+            dialog.showModal();
+        }
+    }
+
+    // Independent tab navigation.
+
+    tab.addEventListener("click", () => {
+
+        categoryTabs.forEach(t =>
+            t.classList.remove("active")
+        );
+
+        shortageTab.classList.remove("active");
+        tab.classList.add("active");
+
+        normalPanel.hidden = true;
+        shortagePanel.hidden = true;
+        panel.hidden = false;
+
+        void loadRequests();
+    });
+
+    categoryTabs.forEach(t => {
+        t.addEventListener("click", () => {
+            tab.classList.remove("active");
+            panel.hidden = true;
+        });
+    });
+
+    shortageTab.addEventListener("click", () => {
+        tab.classList.remove("active");
+        panel.hidden = true;
+    });
+
+    get("refreshRestockHistoryBtn")
+        .addEventListener("click", loadRequests);
+
+    get("restockHistorySearch")
+        .addEventListener("input", () => {
+            currentPage = 1;
+            renderRequests();
+        });
+
+    get("restockHistoryStatus")
+        .addEventListener("change", () => {
+            currentPage = 1;
+            renderRequests();
+        });
+
+    get("restockHistoryPrev")
+        .addEventListener("click", () => {
+            currentPage--;
+            renderRequests();
+        });
+
+    get("restockHistoryNext")
+        .addEventListener("click", () => {
+            currentPage++;
+            renderRequests();
+        });
+
+    get("restockHistoryBody")
+        .addEventListener("click", event => {
+
+            const button = event.target.closest(
+                "[data-restock-id]"
+            );
+
+            if (!button || !loaded) return;
+
+            const request = requests.find(r =>
+                String(r.restock_request_id) ===
+                button.dataset.restockId
+            );
+
+            if (request) openDetails(request);
+        });
+
+    get("closeRestockHistoryDialog")
+        .addEventListener("click", () => {
+            if (!cancelling) dialog.close();
+        });
+
+    dialog.addEventListener("cancel", event => {
+        if (cancelling) event.preventDefault();
+    });
+
+    // Cancellation through the protected RPC.
+
+    cancelForm.addEventListener("submit", async event => {
+
+        event.preventDefault();
+
+        if (cancelling || !selectedRequest ||
+            !canCancel(selectedRequest)) return;
+
+        const reason = get("restockCancellationReason")
+            .value.trim();
+
+        const message = get("restockCancellationFeedback");
+
+        if (!reason || reason.length > 500) {
+            message.textContent =
+                "Please enter a valid cancellation reason.";
+            return;
+        }
+
+        if (!confirm(
+            "Cancel " +
+            selectedRequest.restock_request_number +
+            "?"
+        )) return;
+
+        cancelling = true;
+
+        const button = get("confirmRestockCancellation");
+
+        button.disabled = true;
+        button.textContent = "Cancelling...";
+
+        message.textContent = "";
+
+        try {
+
+            const { data, error } = await supabase.rpc(
+                "cancel_inventory_restock_request",
+                {
+                    p_restock_request_id:
+                        selectedRequest.restock_request_id,
+                    p_reason: reason
+                }
+            );
+
+            if (error) throw error;
+
+            if (!data?.success) {
+                throw new Error(
+                    "Cancellation could not be completed."
+                );
+            }
+
+            dialog.close();
+
+            alert("Restock request successfully cancelled.");
+
+            await loadRequests();
+
+        } catch (error) {
+
+            message.textContent =
+                error.message || "Cancellation failed.";
+
+        } finally {
+
+            cancelling = false;
+            button.disabled = false;
+            button.textContent = "Confirm Cancellation";
+        }
+    });
+
+    // Refresh automatically after a new request.
+
+    document.addEventListener(
+        "inventory-restock-updated",
+        () => {
+            currentPage = 1;
+            void loadRequests();
+        }
+    );
+
+    tab.hidden = false;
+
+    await loadRequests();
 });

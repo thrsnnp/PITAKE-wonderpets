@@ -143,14 +143,90 @@ async function initializePage() {
 
 async function loadRequisitions() {
     try {
-        const { data, error } = await supabase
+        // PITAKE REQUISITION SCOPE V1
+
+        if (!currentUser || !currentProfile) {
+            throw new Error("Invalid user session.");
+        }
+
+        const role = currentProfile.role;
+        const department = currentProfile.department;
+
+        let query = supabase
             .from("requisitions")
-            .select("*")
+            .select("*");
+
+        if (role === "Department Staff") {
+
+            query = query.eq(
+                "requested_by",
+                currentUser.id
+            );
+
+        } else if (role === "Head Manager") {
+
+            if (!department) {
+                throw new Error("Invalid department.");
+            }
+
+            const { data: members, error: memberError } =
+                await supabase
+                    .from("users")
+                    .select("id")
+                    .eq("department", department);
+
+            if (memberError) throw memberError;
+
+            const memberIds = [
+                ...new Set([
+                    currentUser.id,
+                    ...(members || []).map(member => member.id)
+                ])
+            ];
+
+            query = query.in(
+                "requested_by",
+                memberIds
+            );
+
+        } else if (role !== "Admin") {
+
+            throw new Error("Unauthorized account role.");
+
+        }
+
+        const { data, error } = await query
             .order("request_date", { ascending: false });
 
         if (error) throw error;
 
         requisitionRecords = data || [];
+
+        const title = document.querySelector(
+            ".requisition-table-header .panel-title"
+        );
+
+        const subtitle = document.querySelector(
+            ".requisition-table-header .panel-subtitle"
+        );
+
+        if (title) {
+            title.textContent =
+                role === "Admin"
+                    ? "All Requisitions"
+                    : role === "Head Manager"
+                        ? "Department Requisitions"
+                        : "My Requisitions";
+        }
+
+        if (subtitle) {
+            subtitle.textContent =
+                role === "Admin"
+                    ? "View and track all supply requests."
+                    : role === "Head Manager"
+                        ? "View and track requests from your department."
+                        : "View and track your submitted supply requests.";
+        }
 
         await loadRequesterInformation();
 
@@ -159,11 +235,16 @@ async function loadRequisitions() {
         await displayRequisitionRecords();
 
     } catch (error) {
+        requisitionRecords = [];
+        userRecords = [];
+
+        updateRequisitionStatistics();
+        await displayRequisitionRecords();
+
         console.error("Requisition loading error:", error);
         showMessage("Unable to load requisitions.");
     }
 }
-
 // ==========================================
 // 5. LOAD REQUESTER INFORMATION
 // ==========================================

@@ -331,7 +331,17 @@
                 <!-- Purchasing navigation: requests first -->
                 <div class="purchasing-tabs" role="tablist" aria-label="Purchasing sections">
                     <button type="button" class="purchasing-tab active" id="purchaseRequestsTab" role="tab" aria-selected="true" aria-controls="purchaseRequestsSection">Purchase Requests</button>
-                    <button type="button" class="purchasing-tab" id="purchaseOrdersTab" role="tab" aria-selected="false" aria-controls="purchaseOrdersSection">Purchase Orders</button>
+                    <!-- PITAKE RESTOCK TAB V1 -->
+<button type="button"
+    class="purchasing-tab"
+    id="restockRequestsTab"
+    role="tab"
+    aria-selected="false"
+    aria-controls="restockRequestsSection"
+    data-permission="purchasing.restock.view">
+    Restock Requests
+</button>
+<button type="button" class="purchasing-tab" id="purchaseOrdersTab" role="tab" aria-selected="false" aria-controls="purchaseOrdersSection">Purchase Orders</button>
                     <button type="button" class="purchasing-tab" id="suppliersTab" role="tab" aria-selected="false" aria-controls="suppliersSection">Suppliers</button>
                 </div>
 
@@ -390,7 +400,70 @@
                      PURCHASE ORDERS TABLE
                 ====================================== -->
 
-                <section class="purchasing-panel" id="purchaseOrdersSection" role="tabpanel" aria-labelledby="purchaseOrdersTab" hidden>
+                <section class="purchasing-panel"
+    id="restockRequestsSection"
+    role="tabpanel"
+    aria-labelledby="restockRequestsTab"
+    data-permission="purchasing.restock.view"
+    hidden>
+
+    <div class="restock-panel-heading">
+        <h2>Inventory Restock Requests</h2>
+        <p>Manage independent inventory purchases.</p>
+    </div>
+
+    <div class="restock-toolbar">
+        <input type="search"
+            id="restockRequestSearch"
+            placeholder="Search request or item...">
+
+        <select id="restockRequestStatusFilter">
+            <option value="">All Statuses</option>
+            <option value="Pending">Pending</option>
+            <option value="Processing">Processing</option>
+            <option value="Ordered">Ordered</option>
+            <option value="Partially Received">Partially Received</option>
+            <option value="Completed">Completed</option>
+            <option value="Cancelled">Cancelled</option>
+        </select>
+
+        <button type="button"
+            class="view-order-btn"
+            id="refreshRestockRequests">
+            Refresh
+        </button>
+    </div>
+
+    <div class="restock-table-wrap">
+        <table class="restock-table">
+            <thead>
+                <tr>
+                    <th>Request No.</th>
+                    <th>Item</th>
+                    <th>Requested</th>
+                    <th>Committed</th>
+                    <th>Received</th>
+                    <th>To Purchase</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody id="restockRequestsBody">
+                <tr>
+                    <td colspan="8" class="empty-message">
+                        Restock integration pending.
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <p id="restockRequestCount"
+        class="restock-count">
+        Showing 0 requests
+    </p>
+</section>
+<section class="purchasing-panel" id="purchaseOrdersSection" role="tabpanel" aria-labelledby="purchaseOrdersTab" hidden>
 
                     <div class="purchasing-panel-header">
 
@@ -795,6 +868,7 @@
     // Functional tabs: Purchase Requests is the default.
     const tabPairs = [
         [document.getElementById("purchaseRequestsTab"), document.getElementById("purchaseRequestsSection")],
+        [document.getElementById("restockRequestsTab"), document.getElementById("restockRequestsSection")],
         [document.getElementById("purchaseOrdersTab"), document.getElementById("purchaseOrdersSection")],
         [document.getElementById("suppliersTab"), document.getElementById("suppliersSection")]
     ];
@@ -856,7 +930,7 @@
 
                 <h3 id="viewTotalAmount">₱0.00</h3>
             </div>
-
+            
             <!-- INFORMATION GRID -->
             <div class="po-details-grid">
                 <div class="po-detail-field">
@@ -867,10 +941,21 @@
                 <div class="po-detail-field">
                     <span>REQUESTED BY</span>
                     <strong id="viewRequestedBy"></strong>
-                    <div class="po-detail-field">
-    <span class="po-detail-label">Source Requisition</span>
-    <span id="viewSourceRequisition">N/A</span>
-</div>
+                </div>
+
+                <div class="po-detail-field">
+                    <span>PURCHASE TYPE</span>
+                    <strong id="viewPurchaseType"></strong>
+                </div>
+
+                <div class="po-detail-field">
+                    <span>SOURCE REQUISITION</span>
+                    <strong id="viewSourceRequisition"></strong>
+                </div>
+
+                <div class="po-detail-field">
+                    <span>SOURCE RESTOCK REQUEST</span>
+                    <strong id="viewSourceRestock"></strong>
                 </div>
 
                 <div class="po-detail-field">
@@ -883,6 +968,7 @@
                     <strong id="viewPurchaseStatus"></strong>
                 </div>
             </div>
+
 
             <!-- ORDERED ITEMS -->
             <section class="po-items-section">
@@ -1159,6 +1245,110 @@
     cursor: not-allowed;
 }
 </style>
+
+
+<!-- PITAKE RESTOCK DATA V1 -->
+
+<dialog id="purchasingRestockDetailsDialog"
+    class="purchase-restock-dialog">
+
+    <div class="purchase-restock-dialog-heading">
+        <h2>Restock Request Details</h2>
+
+        <button type="button"
+            id="closePurchasingRestockDetails"
+            aria-label="Close">
+            &times;
+        </button>
+    </div>
+
+    <div id="purchasingRestockDetailsContent"></div>
+
+    <div class="purchase-restock-dialog-footer">
+        <button type="button"
+            id="purchasingRestockDetailsCreate"
+            class="restock-create-po-btn"
+            hidden>
+            Create Purchase Order
+        </button>
+    </div>
+
+</dialog>
+
+
+<!-- PITAKE STANDALONE RESTOCK PO V1 -->
+
+<dialog id="standaloneRestockPODialog"
+    class="purchase-restock-dialog">
+
+    <div class="purchase-restock-dialog-heading">
+        <h2>Create Restock Purchase Order</h2>
+        <button type="button" id="closeStandaloneRestockPO"
+            aria-label="Close">&times;</button>
+    </div>
+
+    <form id="standaloneRestockPOForm">
+
+        <div class="standalone-po-grid">
+            <label>
+                Restock Request
+                <input id="standaloneRestockNumber" readonly>
+            </label>
+            <label>
+                Inventory Item
+                <input id="standaloneRestockItem" readonly>
+            </label>
+            <label>
+                Quantity to Purchase
+                <input id="standaloneRestockQuantity"
+                    type="number" min="1" step="1" required>
+            </label>
+            <label>
+                Unit Cost (PHP)
+                <input id="standaloneRestockCost" readonly>
+            </label>
+            <label class="standalone-full">
+                Supplier
+                <select id="standaloneRestockSupplier" required>
+                    <option value="">Select supplier</option>
+                </select>
+            </label>
+            <label class="standalone-full">
+                Purpose
+                <textarea id="standaloneRestockPurpose"
+                    rows="2" readonly></textarea>
+            </label>
+        </div>
+
+        <div class="standalone-po-summary">
+            <div>
+                <span>Remaining to Purchase</span>
+                <b id="standaloneRestockRemaining">0</b>
+            </div>
+            <div>
+                <span>Estimated Total</span>
+                <b id="standaloneRestockTotal">PHP 0.00</b>
+            </div>
+        </div>
+
+        <p class="standalone-po-notice">
+            This purchase is exclusively for inventory restocking.
+            Approval is required before ordering from the supplier.
+        </p>
+
+        <p id="standaloneRestockFeedback" role="status"></p>
+
+        <div class="standalone-po-footer">
+            <button type="button" class="view-order-btn"
+                id="cancelStandaloneRestockPO">Cancel</button>
+            <button type="submit" class="restock-create-po-btn"
+                id="submitStandaloneRestockPO" disabled>
+                Create Purchase Order
+            </button>
+        </div>
+
+    </form>
+</dialog>
 
 </body>
 </html>

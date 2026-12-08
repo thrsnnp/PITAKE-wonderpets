@@ -1,6 +1,6 @@
 
 /* ==========================================
-   PITAKE â€” DELIVERY MANAGEMENT
+   PITAKE — DELIVERY MANAGEMENT
    ========================================== */
 
 .delivery-page {
@@ -1468,7 +1468,7 @@
 /* Approved requisition queue */
 .delivery-status-ready-for-preparation {background:#e2eee5;color:#42634a;}
 
-/* Responsive supplier return dialog â€” scoped to Delivery */
+/* Responsive supplier return dialog — scoped to Delivery */
 #supplierReturnModal {padding:12px;}
 #supplierReturnModal .goods-receipt-modal {width:min(620px,100%);max-height:calc(100dvh - 24px);display:flex;flex-direction:column;overflow:hidden;}
 #supplierReturnModal .goods-receipt-header {padding:16px 20px;flex-shrink:0;}

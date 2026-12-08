@@ -2308,3 +2308,332 @@
 .inventory-header-actions:has(> #openRestockRequestBtn[hidden]):has(> #openAddItemBtn:is([hidden], .hidden)) {
     display: none;
 }
+
+/* PITAKE RESTOCK HISTORY V1 */
+
+#inventoryRestockTab[hidden],
+#inventoryRestockPanel[hidden],
+#restockCancellationForm[hidden] {
+    display: none !important;
+}
+
+.restock-history-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+    margin: 20px 0;
+}
+
+.restock-history-stat {
+    background: #fff9f0;
+    border: 1px solid #e6d7ca;
+    border-radius: 10px;
+    padding: 18px;
+}
+
+.restock-history-stat span {
+    display: block;
+    font-size: 12px;
+    color: #806b60;
+    margin-bottom: 8px;
+}
+
+.restock-history-stat strong {
+    font-family: "Playfair Display", serif;
+    font-size: 28px;
+    color: #5b2633;
+}
+
+.restock-history-toolbar {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.restock-history-toolbar input,
+.restock-history-toolbar select {
+    border: 1px solid #e0d2c5;
+    background: #fffaf4;
+    border-radius: 8px;
+    padding: 11px 14px;
+    color: #3f3030;
+    font: inherit;
+}
+
+.restock-history-toolbar input {
+    width: min(380px, 100%);
+}
+
+.restock-table-scroll {
+    overflow-x: auto;
+    border: 1px solid #e7d9cc;
+    border-radius: 9px;
+}
+
+.restock-history-table {
+    width: 100%;
+    min-width: 900px;
+    border-collapse: collapse;
+    font-size: 12px;
+}
+
+.restock-history-table th {
+    background: #f6ecdf;
+    color: #806b60;
+    padding: 15px 12px;
+    text-align: left;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: .5px;
+}
+
+.restock-history-table td {
+    padding: 16px 12px;
+    border-bottom: 1px solid #ebdfd2;
+    color: #3f3030;
+}
+
+.restock-history-table tr:last-child td {
+    border-bottom: none;
+}
+
+.restock-history-table tbody tr:hover {
+    background: #f8eee3;
+}
+
+.restock-status {
+    display: inline-block;
+    padding: 5px 9px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    background: #eee6dc;
+    color: #806b60;
+}
+
+.restock-status[data-status="Pending"],
+.restock-status[data-status="Partially Received"] {
+    background: #f6e8c7;
+    color: #92702c;
+}
+
+.restock-status[data-status="Processing"],
+.restock-status[data-status="Ordered"] {
+    background: #e5edf7;
+    color: #45658b;
+}
+
+.restock-status[data-status="Completed"] {
+    background: #e0eee4;
+    color: #3b7351;
+}
+
+.restock-status[data-status="Cancelled"] {
+    background: #f4dfdf;
+    color: #a04444;
+}
+
+.restock-view-btn,
+.restock-history-pagination button {
+    border: 1px solid #dccbc0;
+    background: #fffaf4;
+    color: #5b2633;
+    border-radius: 6px;
+    padding: 8px 12px;
+    cursor: pointer;
+    font: inherit;
+}
+
+.restock-history-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 16px;
+    font-size: 12px;
+}
+
+#restockHistoryPageInfo {
+    margin-right: auto;
+    color: #806b60;
+}
+
+.restock-history-pagination button:disabled {
+    opacity: .4;
+    cursor: default;
+}
+
+.restock-history-dialog {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    width: min(580px, 94vw);
+    max-height: 90vh;
+    overflow-y: auto;
+    border: 1px solid #dccbc0;
+    border-radius: 14px;
+    background: #fff9f0;
+    color: #3f3030;
+    padding: 24px;
+}
+
+.restock-history-dialog::backdrop {
+    background: rgba(42, 24, 29, .45);
+}
+
+.restock-dialog-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 20px;
+}
+
+.restock-dialog-heading h2 {
+    font-family: "Playfair Display", serif;
+    color: #5b2633;
+    font-size: 24px;
+}
+
+.restock-detail-row {
+    padding: 11px 0;
+    border-bottom: 1px solid #ebdfd2;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.restock-detail-row span {
+    display: block;
+    color: #806b60;
+    font-size: 11px;
+    margin-bottom: 5px;
+}
+
+.restock-detail-row strong {
+    white-space: pre-wrap;
+}
+
+#restockCancellationForm {
+    margin-top: 20px;
+}
+
+.restock-danger-btn {
+    border: 0;
+    border-radius: 8px;
+    background: #a04444;
+    color: white;
+    padding: 11px 16px;
+    cursor: pointer;
+}
+
+#restockHistoryFeedback,
+#restockCancellationFeedback {
+    color: #a04444;
+    font-size: 12px;
+    margin: 8px 0;
+}
+
+@media (max-width: 700px) {
+    .restock-history-stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+/* PITAKE RESTOCK DETAILS GRID V1 */
+
+.restock-history-dialog {
+    width: min(780px, 94vw);
+    max-width: 94vw;
+    max-height: 90vh;
+    padding: 26px;
+    border-radius: 16px;
+    scrollbar-width: thin;
+    scrollbar-color: #c9b3a6 transparent;
+}
+
+.restock-dialog-heading {
+    margin-bottom: 16px;
+}
+
+#restockHistoryDetails {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 28px;
+    row-gap: 0;
+}
+
+#restockHistoryDetails .restock-detail-row {
+    min-width: 0;
+    padding: 10px 0;
+    margin: 0;
+}
+
+#restockHistoryDetails .restock-detail-row span {
+    font-size: 12px;
+    margin-bottom: 5px;
+    color: #806b60;
+}
+
+#restockHistoryDetails .restock-detail-row strong {
+    display: block;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.5;
+    color: #3f3030;
+    overflow-wrap: anywhere;
+}
+
+/* Reason and Remarks occupy the full width */
+
+#restockHistoryDetails .restock-detail-row:nth-child(11),
+#restockHistoryDetails .restock-detail-row:nth-child(12) {
+    grid-column: 1 / -1;
+}
+
+/* Compact cancellation section */
+
+#restockCancellationForm {
+    margin-top: 18px;
+    padding: 16px;
+    background: #f6ecdf;
+    border: 1px solid #e6d7ca;
+    border-radius: 10px;
+}
+
+#restockCancellationForm .restock-field {
+    margin-bottom: 10px;
+}
+
+#restockCancellationReason {
+    min-height: 65px;
+}
+
+#restockCancellationForm .restock-info {
+    padding: 8px 10px;
+    margin-bottom: 10px;
+    font-size: 11px;
+}
+
+#confirmRestockCancellation {
+    display: block;
+    margin-left: auto;
+}
+
+/* Responsive layout */
+
+@media (max-width: 550px) {
+    #restockHistoryDetails {
+        grid-template-columns: 1fr;
+    }
+
+    .restock-history-dialog {
+        padding: 18px;
+    }
+
+    .restock-dialog-heading h2 {
+        font-size: 20px;
+    }
+}

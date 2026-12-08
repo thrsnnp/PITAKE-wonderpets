@@ -1239,3 +1239,508 @@
     color: #602d3c;
     font-size: 17px;
 }
+
+/* PITAKE RESTOCK TAB V1 */
+
+#restockRequestsSection[hidden] {
+    display: none !important;
+}
+
+.restock-panel-heading {
+    margin-bottom: 22px;
+}
+
+.restock-panel-heading h2 {
+    font-size: 21px;
+    color: #5b2633;
+    margin-bottom: 6px;
+}
+
+.restock-panel-heading p {
+    font-size: 13px;
+    color: #85716b;
+}
+
+.restock-toolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 20px;
+}
+
+.restock-toolbar input,
+.restock-toolbar select {
+    padding: 11px 14px;
+    border: 1px solid #dfd1c5;
+    border-radius: 8px;
+    background: #fffaf4;
+    color: #493638;
+    font: inherit;
+    font-size: 13px;
+}
+
+.restock-toolbar input {
+    flex: 1;
+    min-width: 200px;
+}
+
+.restock-toolbar select {
+    min-width: 160px;
+}
+
+.restock-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    border: 1px solid #e8dbcf;
+    border-radius: 10px;
+}
+
+.restock-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    text-align: left;
+}
+
+.restock-table th {
+    background: #f1e5d9;
+    color: #5b2633;
+    padding: 15px 12px;
+    white-space: nowrap;
+}
+
+.restock-table td {
+    padding: 15px 12px;
+    border-bottom: 1px solid #eee3d8;
+    color: #493638;
+}
+
+.restock-table tbody tr:hover {
+    background: #fff7ed;
+}
+
+.restock-table .empty-message {
+    text-align: center;
+    padding: 36px 16px;
+    color: #85716b;
+}
+
+.restock-count {
+    margin-top: 16px;
+    font-size: 12px;
+    color: #85716b;
+}
+
+/* PITAKE RESTOCK DATA V1 */
+
+.purchase-restock-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 7px;
+}
+
+.restock-create-po-btn {
+    border: 1px solid #5b2633;
+    background: #5b2633;
+    color: #fff9f0;
+    border-radius: 7px;
+    padding: 9px 13px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.restock-create-po-btn:hover {
+    background: #733747;
+}
+
+.restock-create-po-btn[hidden] {
+    display: none !important;
+}
+
+.purchase-restock-status {
+    display: inline-block;
+    padding: 5px 10px;
+    border-radius: 20px;
+    background: #eee6dc;
+    color: #806b60;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.purchase-restock-status[data-status="Pending"],
+.purchase-restock-status[data-status="Partially Received"] {
+    background: #f6e8c7;
+    color: #92702c;
+}
+
+.purchase-restock-status[data-status="Processing"],
+.purchase-restock-status[data-status="Ordered"] {
+    background: #e5edf7;
+    color: #45658b;
+}
+
+.purchase-restock-status[data-status="Completed"] {
+    background: #e0eee4;
+    color: #3b7351;
+}
+
+.purchase-restock-status[data-status="Cancelled"] {
+    background: #f4dfdf;
+    color: #a04444;
+}
+
+.restock-data-warning {
+    display: block;
+    margin-top: 5px;
+    color: #a04444;
+    font-size: 10px;
+}
+
+.purchase-restock-dialog {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    width: min(760px, 94vw);
+    max-height: 90vh;
+    overflow-y: auto;
+    padding: 26px;
+    border: 1px solid #dccbc0;
+    border-radius: 16px;
+    background: #fff9f0;
+    color: #3f3030;
+}
+
+.purchase-restock-dialog::backdrop {
+    background: rgba(42, 24, 29, .45);
+}
+
+.purchase-restock-dialog-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 15px;
+    margin-bottom: 18px;
+}
+
+.purchase-restock-dialog-heading h2 {
+    font-family: "Playfair Display", serif;
+    color: #5b2633;
+    font-size: 24px;
+}
+
+#closePurchasingRestockDetails {
+    font-size: 24px;
+    color: #5b2633;
+    cursor: pointer;
+}
+
+#purchasingRestockDetailsContent {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 28px;
+}
+
+.purchase-restock-detail {
+    min-width: 0;
+    padding: 11px 0;
+    border-bottom: 1px solid #ebdfd2;
+}
+
+.purchase-restock-detail span {
+    display: block;
+    color: #806b60;
+    font-size: 12px;
+    margin-bottom: 5px;
+}
+
+.purchase-restock-detail strong {
+    display: block;
+    font-size: 14px;
+    font-weight: 600;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.purchase-restock-detail.full-width {
+    grid-column: 1 / -1;
+}
+
+.purchase-restock-dialog-footer {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 20px;
+}
+
+@media (max-width: 550px) {
+    #purchasingRestockDetailsContent {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* PITAKE RESTOCK DETAILS FIX V2 */
+
+#purchasingRestockDetailsDialog {
+    width: min(780px, 94vw);
+    max-width: 94vw;
+    max-height: 90vh;
+    padding: 26px;
+    border-radius: 16px;
+    scrollbar-width: thin;
+    scrollbar-color: #c9b3a6 transparent;
+}
+
+#purchasingRestockDetailsDialog
+.purchase-restock-dialog-heading {
+    margin: 0 0 16px;
+    padding: 0;
+}
+
+#purchasingRestockDetailsContent {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 28px;
+    row-gap: 0;
+    padding: 0;
+    margin: 0;
+}
+
+#purchasingRestockDetailsContent
+.purchase-restock-detail {
+    display: block !important;
+    min-width: 0;
+    min-height: 0 !important;
+    height: auto !important;
+    padding: 10px 0 !important;
+    margin: 0 !important;
+    border: none;
+    border-bottom: 1px solid #ebdfd2;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    text-align: left;
+}
+
+#purchasingRestockDetailsContent
+.purchase-restock-detail > span {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    padding: 0 !important;
+    margin: 0 0 5px !important;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.4;
+    color: #806b60;
+    text-align: left !important;
+}
+
+#purchasingRestockDetailsContent
+.purchase-restock-detail > strong {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.5;
+    color: #3f3030;
+    text-align: left !important;
+    text-indent: 0 !important;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    background: transparent;
+    border: none;
+    transform: none !important;
+}
+
+#purchasingRestockDetailsContent
+.purchase-restock-detail.full-width {
+    grid-column: 1 / -1;
+}
+
+#purchasingRestockDetailsDialog
+.purchase-restock-dialog-footer {
+    display: flex;
+    justify-content: flex-end;
+    margin: 18px 0 0;
+    padding: 0;
+}
+
+@media (max-width: 550px) {
+    #purchasingRestockDetailsContent {
+        grid-template-columns: 1fr;
+    }
+
+    #purchasingRestockDetailsDialog {
+        padding: 18px;
+    }
+}
+
+/* PITAKE STANDALONE RESTOCK PO V1 */
+
+#standaloneRestockPODialog {
+    width: min(720px, 94vw);
+    max-height: 90vh;
+    padding: 26px;
+    border-radius: 16px;
+    scrollbar-width: thin;
+}
+
+#closeStandaloneRestockPO {
+    color: #5b2633;
+    font-size: 24px;
+    cursor: pointer;
+}
+
+.standalone-po-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 22px;
+}
+
+#standaloneRestockPOForm .standalone-po-grid label {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin: 0;
+    padding: 0;
+    color: #5b2633;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+#standaloneRestockPOForm input,
+#standaloneRestockPOForm select,
+#standaloneRestockPOForm textarea {
+    width: 100%;
+    min-width: 0;
+    padding: 11px 13px;
+    margin: 0;
+    border: 1px solid #dfd1c5;
+    border-radius: 8px;
+    background: #fffaf4;
+    color: #3f3030;
+    font: inherit;
+    font-size: 14px;
+    box-sizing: border-box;
+}
+
+#standaloneRestockPOForm [readonly] {
+    background: #f2e8dc;
+}
+
+.standalone-full {
+    grid-column: 1 / -1;
+}
+
+.standalone-po-summary {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 15px;
+    margin-top: 20px;
+    padding: 18px;
+    background: #f6ecdf;
+    border: 1px solid #e6d7ca;
+    border-radius: 10px;
+}
+
+.standalone-po-summary span {
+    display: block;
+    color: #806b60;
+    font-size: 12px;
+    margin-bottom: 7px;
+}
+
+.standalone-po-summary b {
+    display: block;
+    color: #5b2633;
+    font-size: 21px;
+    padding: 0;
+    margin: 0;
+}
+
+.standalone-po-notice {
+    font-size: 12px;
+    line-height: 1.5;
+    color: #806b60;
+    margin: 15px 0;
+}
+
+#standaloneRestockFeedback {
+    font-size: 12px;
+    color: #a04444;
+    margin: 10px 0;
+}
+
+.standalone-po-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 18px;
+}
+
+#submitStandaloneRestockPO:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+}
+
+@media (max-width: 550px) {
+    .standalone-po-grid {
+        grid-template-columns: 1fr;
+    }
+
+    #standaloneRestockPODialog {
+        padding: 18px;
+    }
+}
+
+
+/* PITAKE PO RESTOCK DETAILS V1 */
+
+.po-details-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+}
+
+.po-detail-field {
+    min-width: 0;
+}
+
+.po-detail-field strong {
+    overflow-wrap: anywhere;
+    line-height: 1.5;
+}
+
+.po-item-allocation {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.po-item-allocation > div {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+}
+
+.po-item-allocation small {
+    font-size: 12px;
+    font-weight: 500;
+    color: #8b6c60;
+}
+
+@media (max-width: 480px) {
+    .po-details-grid {
+        grid-template-columns: 1fr;
+    }
+}

@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>PITAKE â€” Delivery Management</title>
+    <title>PITAKE — Delivery Management</title>
 
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -230,10 +230,10 @@
 
     <!-- LIVE SUPPLIER RECEIVING DASHBOARD -->
     <div class="receiving-summary-grid" id="receivingSummaryGrid" aria-label="Supplier receiving overview">
-        <button type="button" class="receiving-summary-card" data-summary-filter="all"><span class="receiving-summary-label">Total Purchase Orders</span><strong class="receiving-summary-value" id="receivingTotalPO">â€”</strong><span class="receiving-summary-hint">View all approved orders</span></button>
-        <button type="button" class="receiving-summary-card" data-summary-filter="Fully Received"><span class="receiving-summary-label">Fully Received</span><strong class="receiving-summary-value" id="receivingFullyReceived">â€”</strong><span class="receiving-summary-hint">Completed purchase orders</span></button>
-        <button type="button" class="receiving-summary-card" data-summary-filter="Partially Received"><span class="receiving-summary-label">Partially Received</span><strong class="receiving-summary-value" id="receivingPartiallyReceived">â€”</strong><span class="receiving-summary-hint">Orders with outstanding items</span></button>
-        <button type="button" class="receiving-summary-card" data-summary-filter="pending"><span class="receiving-summary-label">Pending Inspections</span><strong class="receiving-summary-value" id="receivingPendingInspections">â€”</strong><span class="receiving-summary-hint">Click to show orders needing inspection</span></button>
+        <button type="button" class="receiving-summary-card" data-summary-filter="all"><span class="receiving-summary-label">Total Purchase Orders</span><strong class="receiving-summary-value" id="receivingTotalPO">—</strong><span class="receiving-summary-hint">View all approved orders</span></button>
+        <button type="button" class="receiving-summary-card" data-summary-filter="Fully Received"><span class="receiving-summary-label">Fully Received</span><strong class="receiving-summary-value" id="receivingFullyReceived">—</strong><span class="receiving-summary-hint">Completed purchase orders</span></button>
+        <button type="button" class="receiving-summary-card" data-summary-filter="Partially Received"><span class="receiving-summary-label">Partially Received</span><strong class="receiving-summary-value" id="receivingPartiallyReceived">—</strong><span class="receiving-summary-hint">Orders with outstanding items</span></button>
+        <button type="button" class="receiving-summary-card" data-summary-filter="pending"><span class="receiving-summary-label">Pending Inspections</span><strong class="receiving-summary-value" id="receivingPendingInspections">—</strong><span class="receiving-summary-hint">Click to show orders needing inspection</span></button>
     </div>
     <p class="receiving-summary-note" id="receivingSummaryNote" role="status" aria-live="polite">Loading receiving overview...</p>
 
@@ -455,10 +455,10 @@
     </div>
     <p id="reportMessage" role="status" aria-live="polite">Select Supplier Reports to load records.</p>
     <div class="report-stats">
-      <article><span>Total Received</span><strong id="reportReceived">â€”</strong></article>
-      <article><span>Total Accepted</span><strong id="reportAccepted">â€”</strong></article>
-      <article><span>Total Rejected</span><strong id="reportRejected">â€”</strong></article>
-      <article><span>Outstanding (All Approved POs)</span><strong id="reportOutstanding">â€”</strong></article>
+      <article><span>Total Received</span><strong id="reportReceived">—</strong></article>
+      <article><span>Total Accepted</span><strong id="reportAccepted">—</strong></article>
+      <article><span>Total Rejected</span><strong id="reportRejected">—</strong></article>
+      <article><span>Outstanding (All Approved POs)</span><strong id="reportOutstanding">—</strong></article>
     </div>
     <p class="report-explanation">Date filters apply to goods receipt dates. Outstanding quantity is calculated from all approved purchase orders for the selected supplier, regardless of receipt date.</p>
     <div class="delivery-table-container"><table class="delivery-table">
@@ -480,10 +480,10 @@
   <h2 class="font-display">Supplier Returns</h2>
   <p>Track rejected goods, supplier returns, and verified replacements.</p>
   <div class="report-stats" id="returnStats">
-   <article><span>Pending</span><strong id="returnPending">â€”</strong></article>
-   <article><span>Returned</span><strong id="returnReturned">â€”</strong></article>
-   <article><span>Awaiting Replacement</span><strong id="returnAwaiting">â€”</strong></article>
-   <article><span>Completed</span><strong id="returnCompleted">â€”</strong></article>
+   <article><span>Pending</span><strong id="returnPending">—</strong></article>
+   <article><span>Returned</span><strong id="returnReturned">—</strong></article>
+   <article><span>Awaiting Replacement</span><strong id="returnAwaiting">—</strong></article>
+   <article><span>Completed</span><strong id="returnCompleted">—</strong></article>
   </div>
   <div class="report-filters">
    <button type="button" class="delivery-primary-btn" id="newSupplierReturn" hidden>+ Create Return</button>
@@ -530,7 +530,7 @@
    <p id="returnAvailableInfo" class="goods-receipt-note"></p>
    <div class="sr-field"><label for="returnQuantity">Quantity to return</label><input id="returnQuantity" type="number" min="1" step="1" required></div>
    <div class="sr-field"><label for="returnReason">Return reason</label><select id="returnReason" required><option value="Damaged">Damaged</option><option value="Defective">Defective</option><option value="Wrong Item">Wrong Item</option><option value="Other">Other</option></select></div>
-   <label for="returnRemarks">Remarks (optional)</label><textarea id="returnRemarks" rows="2" placeholder="Enter additional return detailsâ€¦"></textarea>
+   <label for="returnRemarks">Remarks (optional)</label><textarea id="returnRemarks" rows="2" placeholder="Enter additional return details…"></textarea>
    <p id="returnFormMessage" role="status" aria-live="polite"></p>
   </div><div class="goods-receipt-footer"><button type="button" id="cancelSupplierReturn">Cancel</button><button type="submit" id="submitSupplierReturn" disabled>Create Return</button></div></form>
  </div>
@@ -1039,15 +1039,15 @@
             <div class="delivery-detail-grid">
                 <div>
                     <span>REQUESTED BY</span>
-                    <strong id="detailRequester">â€”</strong>
+                    <strong id="detailRequester">—</strong>
                 </div>
                 <div>
                     <span>PREPARED BY</span>
-                    <strong id="detailPersonnel">â€”</strong>
+                    <strong id="detailPersonnel">—</strong>
                 </div>
                 <div>
                     <span>REQUISITION</span>
-                    <strong id="detailRequisition">â€”</strong>
+                    <strong id="detailRequisition">—</strong>
                 </div>
             </div>
 

@@ -167,6 +167,16 @@
                 </span>
 
             </button>
+<!-- PITAKE RESTOCK HISTORY V1 -->
+<button type="button"
+        class="inv-shortage-tab"
+        id="inventoryRestockTab"
+        hidden>
+    Restock Requests
+    <span id="inventoryRestockCount"
+          class="inv-shortage-count">0</span>
+</button>
+
 
         </div>
     </div>
@@ -175,7 +185,106 @@
          SHORTAGE ALERTS PANEL
     ========================================= -->
 
-    <section id="inventoryShortagePanel"
+    
+<section id="inventoryRestockPanel"
+         class="inv-shortage-panel"
+         hidden>
+
+    <div class="inv-shortage-heading">
+        <div>
+            <h2>Inventory Restock Requests</h2>
+            <p>Track independent inventory purchases
+               and supplier receiving progress.</p>
+        </div>
+
+        <button type="button"
+                class="inv-shortage-refresh"
+                id="refreshRestockHistoryBtn">
+            Refresh
+        </button>
+    </div>
+
+    <div class="restock-history-stats">
+
+        <div class="restock-history-stat">
+            <span>Total Requests</span>
+            <strong id="restockTotalCount">0</strong>
+        </div>
+
+        <div class="restock-history-stat">
+            <span>Pending</span>
+            <strong id="restockPendingCount">0</strong>
+        </div>
+
+        <div class="restock-history-stat">
+            <span>In Progress</span>
+            <strong id="restockProcessingCount">0</strong>
+        </div>
+
+        <div class="restock-history-stat">
+            <span>Completed</span>
+            <strong id="restockCompletedCount">0</strong>
+        </div>
+
+    </div>
+
+    <div class="restock-history-toolbar">
+
+        <input type="search"
+               id="restockHistorySearch"
+               placeholder="Search request number or item...">
+
+        <select id="restockHistoryStatus">
+            <option value="">All statuses</option>
+            <option value="Pending">Pending</option>
+            <option value="Processing">Processing</option>
+            <option value="Ordered">Ordered</option>
+            <option value="Partially Received">
+                Partially Received
+            </option>
+            <option value="Completed">Completed</option>
+            <option value="Cancelled">Cancelled</option>
+        </select>
+
+    </div>
+
+    <p id="restockHistoryFeedback"
+       role="status"></p>
+
+    <div class="restock-table-scroll">
+        <table class="restock-history-table">
+            <thead>
+                <tr>
+                    <th>Request No.</th>
+                    <th>Inventory Item</th>
+                    <th>Date Requested</th>
+                    <th>Requested</th>
+                    <th>Committed</th>
+                    <th>Received</th>
+                    <th>Remaining</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+
+            <tbody id="restockHistoryBody">
+                <tr>
+                    <td colspan="9">Loading requests...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <div class="restock-history-pagination">
+        <span id="restockHistoryPageInfo"></span>
+        <button type="button"
+                id="restockHistoryPrev">Previous</button>
+        <button type="button"
+                id="restockHistoryNext">Next</button>
+    </div>
+
+</section>
+<section id="inventoryShortagePanel"
              class="inv-shortage-panel"
              hidden>
 
@@ -1496,6 +1605,53 @@
         </form>
     </div>
 </div>
+
+
+<dialog id="restockHistoryDialog"
+        class="restock-history-dialog">
+
+    <div class="restock-dialog-heading">
+        <h2>Restock Request Details</h2>
+
+        <button type="button"
+                id="closeRestockHistoryDialog"
+                class="restock-close-btn"
+                aria-label="Close">&times;</button>
+    </div>
+
+    <div id="restockHistoryDetails"></div>
+
+    <form id="restockCancellationForm" hidden>
+
+        <div class="restock-field">
+            <label for="restockCancellationReason">
+                Cancellation Reason
+            </label>
+
+            <textarea id="restockCancellationReason"
+                      rows="3"
+                      maxlength="500"
+                      required
+                      placeholder="Enter cancellation reason."></textarea>
+        </div>
+
+        <p class="restock-info">
+            Cancelling this request will preserve its history.
+            No inventory stock will be modified.
+        </p>
+
+        <button type="submit"
+                id="confirmRestockCancellation"
+                class="restock-danger-btn">
+            Confirm Cancellation
+        </button>
+
+    </form>
+
+    <p id="restockCancellationFeedback"
+       role="status"></p>
+
+</dialog>
 
 </body>
 </html>

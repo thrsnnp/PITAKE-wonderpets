@@ -30,6 +30,7 @@ let allocatedByRequisitionItem = new Map();
 
 let purchaseOrders = [];
 let purchaseOrderRequisitions = [];
+let purchaseOrderRestockVersion = 0;
 let suppliers = [];
 let items = [];
 let orderItems = [];
@@ -1024,6 +1025,7 @@ if (markAsOrderedBtn) {
     viewModal.hidden = false;
     void loadPoEmail(order);
     void loadPurchaseApproval(order);
+    void loadPurchaseAllocationDetails(order);
 
     $("closeViewPurchaseModal")?.focus();
 }
@@ -1248,6 +1250,7 @@ async function markPurchaseOrderAsOrdered(poId) {
     }
 }
 function closeViewModal() {
+    ++purchaseOrderRestockVersion;
     ++poReviewVersion;
     currentReviewOrder = null;
     ++emailViewVersion;
@@ -2427,3 +2430,1241 @@ $("rejectPurchaseBtn")?.addEventListener(
     "click",
     () => submitPurchaseReview("Rejected")
 );
+
+// PITAKE RESTOCK DATA V1
+
+let purchasingRestockRecords = [];
+let purchasingRestockReady = false;
+let purchasingRestockLoading = false;
+let selectedPurchasingRestock = null;
+
+const purchasingRestockOpenStatuses = [
+    "Pending",
+    "Processing",
+    "Ordered",
+    "Partially Received"
+];
+
+async function fetchPurchasingRestockPages(buildQuery) {
+
+    const records = [];
+    const batchSize = 500;
+
+    for (let offset = 0; ; offset += batchSize) {
+
+        const { data, error } = await buildQuery()
+            .range(offset, offset + batchSize - 1);
+
+        if (error) throw error;
+
+        records.push(...(data || []));
+
+        if (!data || data.length < batchSize) break;
+    }
+
+    return records;
+}
+
+function canCreateRestockPO(request) {
+
+    return purchasingRestockReady &&
+        allowed("purchasing.restock.create") &&
+        request &&
+        !request.invalid &&
+        request.items?.is_active === true &&
+        purchasingRestockOpenStatuses.includes(
+            request.request_status
+        ) &&
+        request.remainingToPurchase > 0;
+}
+
+async function loadPurchasingRestockRequests() {
+
+    if (!allowed("purchasing.restock.view")) return;
+
+    if (purchasingRestockLoading) return;
+
+    purchasingRestockLoading = true;
+    purchasingRestockReady = false;
+
+    const body = $("restockRequestsBody");
+    const refresh = $("refreshRestockRequests");
+
+    refresh.disabled = true;
+    refresh.textContent = "Refreshing...";
+
+    body.innerHTML = `
+        <tr>
+            <td colspan="8" class="empty-message">
+                Loading inventory restock requests...
+            </td>
+        </tr>
+    `;
+
+    try {
+
+        const [requests, allocations] =
+            await Promise.all([
+
+                fetchPurchasingRestockPages(() =>
+                    supabase
+                        .from("inventory_restock_requests")
+                        .select(`
+                            restock_request_id,
+                            restock_request_number,
+                            item_id,
+                            requested_by,
+                            requested_quantity,
+                            reason,
+                            remarks,
+                            request_status,
+                            requested_at,
+                            completed_at,
+                            current_stock_snapshot,
+                            reserved_stock_snapshot,
+                            minimum_stock_snapshot,
+                            items(
+                                item_name,
+                                unit,
+                                unit_cost,
+                                is_active
+                            )
+                        `)
+                        .order("restock_request_id", {
+                            ascending: false
+                        })
+                ),
+
+                fetchPurchasingRestockPages(() =>
+                    supabase
+                        .from("inventory_restock_purchase_items")
+                        .select(`
+                            restock_allocation_id,
+                            restock_request_id,
+                            po_item_id,
+                            quantity_allocated,
+                            quantity_fulfilled,
+                            allocation_status,
+                            purchase_order_items(
+                                quantity_ordered,
+                                purchase_orders(
+                                    po_id,
+                                    po_number,
+                                    approval_status,
+                                    purchase_status
+                                )
+                            )
+                        `)
+                        .order("restock_allocation_id")
+                )
+            ]);
+
+        const allocationMap = new Map();
+
+        for (const allocation of allocations) {
+
+            const key = String(
+                allocation.restock_request_id
+            );
+
+            if (!allocationMap.has(key)) {
+                allocationMap.set(key, []);
+            }
+
+            allocationMap.get(key).push(allocation);
+        }
+
+        purchasingRestockRecords = requests.map(request => {
+
+            const linkedAllocations =
+                allocationMap.get(
+                    String(request.restock_request_id)
+                ) || [];
+
+            const requested = Number(
+                request.requested_quantity
+            );
+
+            let committed = 0;
+            let received = 0;
+
+            let invalid =
+                !Number.isSafeInteger(requested) ||
+                requested <= 0 ||
+                !request.items;
+
+            for (const allocation of linkedAllocations) {
+
+                const allocated = Number(
+                    allocation.quantity_allocated
+                );
+
+                const fulfilled = Number(
+                    allocation.quantity_fulfilled
+                );
+
+                const po = allocation
+                    .purchase_order_items
+                    ?.purchase_orders;
+
+                if (
+                    !po ||
+                    !Number.isSafeInteger(allocated) ||
+                    !Number.isSafeInteger(fulfilled) ||
+                    allocated <= 0 ||
+                    fulfilled < 0 ||
+                    fulfilled > allocated
+                ) {
+                    invalid = true;
+                    continue;
+                }
+
+                const active =
+                    allocation.allocation_status === "Active" &&
+                    po.approval_status !== "Rejected" &&
+                    po.purchase_status !== "Cancelled";
+
+                received += fulfilled;
+
+                committed += active
+                    ? allocated
+                    : fulfilled;
+            }
+
+            if (
+                !Number.isSafeInteger(committed) ||
+                !Number.isSafeInteger(received) ||
+                committed > requested ||
+                received > committed
+            ) {
+                invalid = true;
+            }
+
+            return {
+                ...request,
+                requested,
+                committed,
+                received,
+                remainingToPurchase: requested - committed,
+                remainingToReceive: requested - received,
+                allocations: linkedAllocations,
+                invalid
+            };
+        });
+
+        purchasingRestockReady = true;
+
+        renderPurchasingRestockRequests();
+
+    } catch (error) {
+
+        console.error(
+            "Restock requests loading failed:",
+            error
+        );
+
+        purchasingRestockRecords = [];
+        purchasingRestockReady = false;
+
+        body.innerHTML = `
+            <tr>
+                <td colspan="8" class="empty-message">
+                    Unable to load restock requests.
+                    ${escapeHTML(error.message)}
+                </td>
+            </tr>
+        `;
+
+        setText(
+            "restockRequestCount",
+            "Request data unavailable"
+        );
+
+    } finally {
+
+        purchasingRestockLoading = false;
+        refresh.disabled = false;
+        refresh.textContent = "Refresh";
+    }
+}
+
+function renderPurchasingRestockRequests() {
+
+    if (!purchasingRestockReady) return;
+
+    const search = $("restockRequestSearch")
+        .value.trim().toLowerCase();
+
+    const status =
+        $("restockRequestStatusFilter").value;
+
+    const filtered = purchasingRestockRecords.filter(
+        request => {
+
+            const searchable = [
+                request.restock_request_number,
+                request.items?.item_name,
+                request.reason
+            ].join(" ").toLowerCase();
+
+            return searchable.includes(search) &&
+                (
+                    !status ||
+                    request.request_status === status
+                );
+        }
+    );
+
+    const body = $("restockRequestsBody");
+
+    body.innerHTML = filtered.length
+        ? filtered.map(request => `
+
+            <tr>
+                <td>
+                    <strong>
+                        ${escapeHTML(
+                            request.restock_request_number
+                        )}
+                    </strong>
+                </td>
+
+                <td>
+                    ${escapeHTML(
+                        request.items?.item_name ||
+                        "Unavailable item"
+                    )}
+                </td>
+
+                <td>${request.requested}</td>
+
+                <td>
+                    ${request.invalid
+                        ? "-"
+                        : request.committed}
+                </td>
+
+                <td>
+                    ${request.invalid
+                        ? "-"
+                        : request.received}
+                </td>
+
+                <td>
+                    <strong>
+                        ${request.invalid
+                            ? "-"
+                            : request.remainingToPurchase}
+                    </strong>
+                </td>
+
+                <td>
+                    <span class="purchase-restock-status"
+                        data-status="${escapeHTML(
+                            request.request_status
+                        )}">
+                        ${escapeHTML(
+                            request.request_status
+                        )}
+                    </span>
+
+                    ${request.invalid
+                        ? `<small class="restock-data-warning">
+                            Requires verification
+                           </small>`
+                        : ""}
+                </td>
+
+                <td>
+                    <div class="purchase-restock-actions">
+
+                        <button type="button"
+                            class="view-order-btn"
+                            data-restock-view="${escapeHTML(
+                                request.restock_request_id
+                            )}">
+                            View Details
+                        </button>
+
+                        ${canCreateRestockPO(request)
+                            ? `
+                            <button type="button"
+                                class="restock-create-po-btn"
+                                data-restock-create="${escapeHTML(
+                                    request.restock_request_id
+                                )}">
+                                Create PO
+                            </button>
+                            `
+                            : ""}
+                    </div>
+                </td>
+            </tr>
+
+        `).join("")
+        : `
+            <tr>
+                <td colspan="8" class="empty-message">
+                    No matching restock requests found.
+                </td>
+            </tr>
+        `;
+
+    setText(
+        "restockRequestCount",
+        `Showing ${filtered.length} of ` +
+        `${purchasingRestockRecords.length} requests`
+    );
+}
+
+// ==========================================
+// RESTOCK REQUEST DETAILS
+// ==========================================
+
+function openPurchasingRestockDetails(request) {
+
+    const dialog = $("purchasingRestockDetailsDialog");
+
+    selectedPurchasingRestock = request;
+
+    const linkedOrders = request.allocations
+        .map(allocation => {
+
+            const po = allocation
+                .purchase_order_items
+                ?.purchase_orders;
+
+            if (!po) return "Unavailable purchase order";
+
+            return `${po.po_number} - ` +
+                `${po.approval_status} / ` +
+                `${po.purchase_status}`;
+        })
+        .join("\n");
+
+    const fields = [
+        ["Request Number", request.restock_request_number],
+        ["Inventory Item", request.items?.item_name],
+        ["Status", request.request_status],
+        ["Requested Date", formatDate(request.requested_at)],
+        ["Requested Quantity", request.requested],
+        ["Committed Quantity", request.committed],
+        ["Received Quantity", request.received],
+        ["Remaining to Purchase", request.remainingToPurchase],
+        ["Remaining to Receive", request.remainingToReceive],
+        ["Unit Cost", request.items?.unit_cost == null
+            ? "Unavailable"
+            : formatPeso(request.items.unit_cost)],
+        ["Reason", request.reason],
+        ["Remarks", request.remarks || "None"],
+        ["Linked Purchase Orders", linkedOrders || "None"]
+    ];
+
+    $("purchasingRestockDetailsContent").innerHTML =
+        fields.map(([label, value], index) => `
+
+            <div class="purchase-restock-detail
+                ${index >= 10 ? "full-width" : ""}">
+                <span>${escapeHTML(label)}</span>
+                <strong>
+                    ${escapeHTML(value ?? "-")}
+                </strong>
+            </div>
+
+        `).join("");
+
+    $("purchasingRestockDetailsCreate").hidden =
+        !canCreateRestockPO(request);
+
+    if (!dialog.open) dialog.showModal();
+}
+
+// Temporary handoff to Phase 10.6.
+// No purchase order is created by this function.
+
+
+function beginPurchasingRestockPO(request) {
+    void openStandaloneRestockPO(request);
+}
+
+
+// ==========================================
+// EVENT LISTENERS
+// ==========================================
+
+document.addEventListener("DOMContentLoaded", async () => {
+
+    if (!await profileReady) return;
+
+    if (!allowed("purchasing.restock.view")) return;
+
+    const section = $("restockRequestsSection");
+
+    if (!section) return;
+
+    $("restockRequestsTab")
+        .addEventListener(
+            "click",
+            loadPurchasingRestockRequests
+        );
+
+    $("refreshRestockRequests")
+        .addEventListener(
+            "click",
+            loadPurchasingRestockRequests
+        );
+
+    $("restockRequestSearch")
+        .addEventListener(
+            "input",
+            renderPurchasingRestockRequests
+        );
+
+    $("restockRequestStatusFilter")
+        .addEventListener(
+            "change",
+            renderPurchasingRestockRequests
+        );
+
+    $("restockRequestsBody")
+        .addEventListener("click", event => {
+
+            if (!purchasingRestockReady) return;
+
+            const button = event.target.closest(
+                "[data-restock-view], [data-restock-create]"
+            );
+
+            if (!button) return;
+
+            const id =
+                button.dataset.restockView ||
+                button.dataset.restockCreate;
+
+            const request = purchasingRestockRecords.find(
+                row => String(row.restock_request_id) === id
+            );
+
+            if (!request) return;
+
+            if (button.dataset.restockView) {
+                openPurchasingRestockDetails(request);
+            } else {
+                beginPurchasingRestockPO(request);
+            }
+        });
+
+    $("closePurchasingRestockDetails")
+        .addEventListener("click", () => {
+            $("purchasingRestockDetailsDialog").close();
+        });
+
+    $("purchasingRestockDetailsCreate")
+        .addEventListener("click", () => {
+
+            const freshRequest =
+                purchasingRestockRecords.find(
+                    row =>
+                        String(row.restock_request_id) ===
+                        String(
+                            selectedPurchasingRestock
+                                ?.restock_request_id
+                        )
+                );
+
+            beginPurchasingRestockPO(freshRequest);
+        });
+
+    if (!section.hidden) {
+        await loadPurchasingRestockRequests();
+    }
+});
+
+// PITAKE STANDALONE RESTOCK PO V1
+
+let standaloneRestockRequest = null;
+let standaloneRestockSuppliers = [];
+let standaloneRestockPrice = null;
+let standaloneRestockBusy = false;
+let standaloneRestockVersion = 0;
+
+function syncStandaloneRestockPO() {
+
+    const request = standaloneRestockRequest;
+
+    const quantity = Number(
+        $("standaloneRestockQuantity").value
+    );
+
+    const supplierId =
+        $("standaloneRestockSupplier").value;
+
+    const validQuantity =
+        request &&
+        Number.isSafeInteger(quantity) &&
+        quantity > 0 &&
+        quantity <= request.remainingToPurchase;
+
+    const validPrice =
+        standaloneRestockPrice !== null &&
+        Number.isFinite(standaloneRestockPrice) &&
+        standaloneRestockPrice >= 0;
+
+    const validSupplier =
+        standaloneRestockSuppliers.some(s =>
+            String(s.supplier_id) === supplierId
+        );
+
+    setText(
+        "standaloneRestockTotal",
+        formatPeso(
+            validQuantity && validPrice
+                ? quantity * standaloneRestockPrice
+                : 0
+        )
+    );
+
+    $("submitStandaloneRestockPO").disabled =
+        standaloneRestockBusy ||
+        !canCreateRestockPO(request) ||
+        !validQuantity ||
+        !validPrice ||
+        !validSupplier;
+}
+
+function closeStandaloneRestockPO() {
+
+    if (standaloneRestockBusy) return;
+
+    ++standaloneRestockVersion;
+
+    $("standaloneRestockPODialog").close();
+    $("standaloneRestockPOForm").reset();
+
+    standaloneRestockRequest = null;
+    standaloneRestockSuppliers = [];
+    standaloneRestockPrice = null;
+}
+
+async function openStandaloneRestockPO(request) {
+
+    if (
+        standaloneRestockBusy ||
+        !canCreateRestockPO(request)
+    ) {
+        return;
+    }
+
+    const version = ++standaloneRestockVersion;
+
+    const details = $("purchasingRestockDetailsDialog");
+
+    if (details.open) details.close();
+
+    const dialog = $("standaloneRestockPODialog");
+    const supplierSelect = $("standaloneRestockSupplier");
+
+    $("standaloneRestockPOForm").reset();
+
+    standaloneRestockRequest = request;
+    standaloneRestockSuppliers = [];
+    standaloneRestockPrice = null;
+
+    $("standaloneRestockNumber").value =
+        request.restock_request_number;
+
+    $("standaloneRestockItem").value =
+        request.items.item_name;
+
+    $("standaloneRestockQuantity").max =
+        String(request.remainingToPurchase);
+
+    $("standaloneRestockQuantity").value =
+        request.remainingToPurchase;
+
+    $("standaloneRestockPurpose").value =
+        request.reason;
+
+    $("standaloneRestockCost").value = "";
+
+    setText(
+        "standaloneRestockRemaining",
+        request.remainingToPurchase
+    );
+
+    setText(
+        "standaloneRestockFeedback",
+        "Checking inventory price and eligible suppliers..."
+    );
+
+    supplierSelect.disabled = true;
+
+    supplierSelect.replaceChildren(
+        new Option("Loading suppliers...", "")
+    );
+
+    syncStandaloneRestockPO();
+
+    if (!dialog.open) dialog.showModal();
+
+    try {
+
+        const [itemResult, supplierResult] =
+            await Promise.all([
+
+                supabase
+                    .from("items")
+                    .select("item_id,item_name,unit_cost,is_active")
+                    .eq("item_id", request.item_id)
+                    .single(),
+
+                supabase
+                    .from("supplier_items")
+                    .select(`
+                        supplier_id,
+                        is_preferred,
+                        suppliers!inner(
+                            supplier_id,
+                            supplier_name,
+                            status
+                        )
+                    `)
+                    .eq("item_id", request.item_id)
+                    .eq("is_active", true)
+                    .eq("suppliers.status", "Active")
+                    .order("is_preferred", {
+                        ascending: false
+                    })
+            ]);
+
+        if (version !== standaloneRestockVersion) return;
+
+        if (itemResult.error) throw itemResult.error;
+        if (supplierResult.error) throw supplierResult.error;
+
+        const item = itemResult.data;
+
+        if (!item?.is_active || item.unit_cost == null) {
+            throw new Error(
+                "Inventory item or price is unavailable."
+            );
+        }
+
+        const price = Number(item.unit_cost);
+
+        if (!Number.isFinite(price) || price < 0) {
+            throw new Error("Invalid inventory price.");
+        }
+
+        standaloneRestockPrice = price;
+
+        $("standaloneRestockCost").value =
+            String(item.unit_cost);
+
+        standaloneRestockSuppliers =
+            (supplierResult.data || [])
+                .filter(row =>
+                    row.suppliers?.status === "Active"
+                )
+                .map(row => ({
+                    ...row.suppliers,
+                    is_preferred: row.is_preferred
+                }));
+
+        supplierSelect.replaceChildren(
+            new Option("Select an eligible supplier", "")
+        );
+
+        for (const supplier of standaloneRestockSuppliers) {
+
+            supplierSelect.add(
+                new Option(
+                    supplier.supplier_name +
+                    (supplier.is_preferred
+                        ? " (Preferred)"
+                        : ""),
+                    String(supplier.supplier_id)
+                )
+            );
+        }
+
+        if (standaloneRestockSuppliers.length === 1) {
+
+            supplierSelect.value = String(
+                standaloneRestockSuppliers[0].supplier_id
+            );
+        }
+
+        supplierSelect.disabled =
+            standaloneRestockSuppliers.length === 0;
+
+        setText(
+            "standaloneRestockFeedback",
+            standaloneRestockSuppliers.length
+                ? ""
+                : "No active supplier provides this item."
+        );
+
+    } catch (error) {
+
+        if (version !== standaloneRestockVersion) return;
+
+        standaloneRestockPrice = null;
+        standaloneRestockSuppliers = [];
+
+        setText(
+            "standaloneRestockFeedback",
+            error.message || "Unable to load purchase details."
+        );
+
+    } finally {
+
+        if (version === standaloneRestockVersion) {
+            syncStandaloneRestockPO();
+        }
+    }
+}
+
+async function submitStandaloneRestockPurchase(event) {
+
+    event.preventDefault();
+
+    if (
+        standaloneRestockBusy ||
+        !allowed("purchasing.restock.create") ||
+        !canCreateRestockPO(standaloneRestockRequest)
+    ) return;
+
+    const request = standaloneRestockRequest;
+
+    const quantity = Number(
+        $("standaloneRestockQuantity").value
+    );
+
+    const supplierId =
+        $("standaloneRestockSupplier").value;
+
+    const supplier = standaloneRestockSuppliers.find(
+        row => String(row.supplier_id) === supplierId
+    );
+
+    const price = standaloneRestockPrice;
+
+    if (
+        !Number.isSafeInteger(quantity) ||
+        quantity < 1 ||
+        quantity > request.remainingToPurchase ||
+        !supplier ||
+        price === null ||
+        !Number.isFinite(price) ||
+        price < 0
+    ) {
+
+        setText(
+            "standaloneRestockFeedback",
+            "Please verify quantity, supplier and unit cost."
+        );
+
+        return;
+    }
+
+    const confirmed = confirm(
+        "Create inventory restock purchase order?\n\n" +
+        "Request: " + request.restock_request_number + "\n" +
+        "Item: " + request.items.item_name + "\n" +
+        "Supplier: " + supplier.supplier_name + "\n" +
+        "Quantity: " + quantity + "\n" +
+        "Total: " + formatPeso(quantity * price) + "\n\n" +
+        "Approval status: Pending"
+    );
+
+    if (!confirmed) return;
+
+    standaloneRestockBusy = true;
+
+    const button = $("submitStandaloneRestockPO");
+
+    button.disabled = true;
+    button.textContent = "Creating Purchase Order...";
+
+    $("standaloneRestockQuantity").disabled = true;
+    $("standaloneRestockSupplier").disabled = true;
+    $("cancelStandaloneRestockPO").disabled = true;
+    $("closeStandaloneRestockPO").disabled = true;
+
+    setText("standaloneRestockFeedback", "");
+
+    let created = false;
+
+    try {
+
+        const { data, error } = await supabase.rpc(
+            "create_purchase_order_from_restock",
+            {
+                p_restock_request_id:
+                    request.restock_request_id,
+                p_supplier_id: supplier.supplier_id,
+                p_quantity: quantity,
+                p_unit_cost: price
+            }
+        );
+
+        if (error) throw error;
+
+        if (!data?.success) {
+            throw new Error(
+                "Purchase order creation was not confirmed."
+            );
+        }
+
+        created = true;
+
+        $("standaloneRestockPODialog").close();
+
+        alert(
+            "Purchase Order " + data.po_number +
+            " created successfully.\n" +
+            "Approval status: Pending"
+        );
+
+        await Promise.all([
+            loadPurchasingRestockRequests(),
+            loadPurchasingData()
+        ]);
+
+    } catch (error) {
+
+        console.error("Restock PO error:", error);
+
+        if (created) {
+            alert(
+                "The purchase order was created, but " +
+                "refreshing the page data failed. Reload " +
+                "the page before creating another order."
+            );
+        } else {
+            setText(
+                "standaloneRestockFeedback",
+                (error.message || "Purchase creation failed.") +
+                " Refresh the request before retrying."
+            );
+        }
+
+    } finally {
+
+        standaloneRestockBusy = false;
+
+        button.textContent = "Create Purchase Order";
+
+        $("standaloneRestockQuantity").disabled = false;
+        $("standaloneRestockSupplier").disabled = false;
+        $("cancelStandaloneRestockPO").disabled = false;
+        $("closeStandaloneRestockPO").disabled = false;
+
+        if (created) {
+            closeStandaloneRestockPO();
+        } else {
+            standaloneRestockPrice = null;
+            syncStandaloneRestockPO();
+        }
+    }
+}
+
+document.addEventListener("DOMContentLoaded", async () => {
+
+    if (!await profileReady) return;
+
+    if (!allowed("purchasing.restock.create")) return;
+
+    $("standaloneRestockPOForm").addEventListener(
+        "submit",
+        submitStandaloneRestockPurchase
+    );
+
+    $("standaloneRestockQuantity").addEventListener(
+        "input",
+        syncStandaloneRestockPO
+    );
+
+    $("standaloneRestockSupplier").addEventListener(
+        "change",
+        syncStandaloneRestockPO
+    );
+
+    $("closeStandaloneRestockPO").addEventListener(
+        "click",
+        closeStandaloneRestockPO
+    );
+
+    $("cancelStandaloneRestockPO").addEventListener(
+        "click",
+        closeStandaloneRestockPO
+    );
+
+    $("standaloneRestockPODialog").addEventListener(
+        "cancel",
+        event => {
+            event.preventDefault();
+            closeStandaloneRestockPO();
+        }
+    );
+});
+
+
+// PITAKE PO RESTOCK DETAILS V1
+
+async function loadPurchaseAllocationDetails(order) {
+
+    const version = ++purchaseOrderRestockVersion;
+
+    const matching = orderItems.filter(
+        row => String(row.po_id) === String(order.po_id)
+    );
+
+    setText("viewPurchaseType", "Loading...");
+    setText("viewSourceRestock", "Loading...");
+
+    const cards = $("viewItems")
+        .querySelectorAll(".po-item-card");
+
+    cards.forEach(card => {
+        const breakdown = card.querySelector(
+            ".po-item-allocation"
+        );
+
+        if (breakdown) {
+            breakdown.textContent =
+                "Checking purchase allocations...";
+        }
+    });
+
+    try {
+
+        if (!matching.length) {
+            throw new Error("No purchase items found.");
+        }
+
+        const itemIds = matching.map(
+            row => row.po_item_id
+        );
+
+        const canViewRestock = allowed(
+            "purchasing.restock.view"
+        );
+
+        const requisitionRows =
+            await fetchPurchasingRestockPages(() =>
+                supabase
+                    .from("purchase_order_requisition_items")
+                    .select(`
+                        allocation_id,
+                        po_item_id,
+                        quantity_allocated,
+                        allocation_status
+                    `)
+                    .in("po_item_id", itemIds)
+                    .order("allocation_id")
+            );
+
+        const restockRows = canViewRestock
+            ? await fetchPurchasingRestockPages(() =>
+                supabase
+                    .from("inventory_restock_purchase_items")
+                    .select(`
+                        restock_allocation_id,
+                        po_item_id,
+                        quantity_allocated,
+                        quantity_fulfilled,
+                        allocation_status,
+                        inventory_restock_requests(
+                            restock_request_number
+                        )
+                    `)
+                    .in("po_item_id", itemIds)
+                    .order("restock_allocation_id")
+            )
+            : [];
+
+        if (version !== purchaseOrderRestockVersion) {
+            return;
+        }
+
+        const requestNumbers = [...new Set(
+            restockRows.map(row =>
+                row.inventory_restock_requests
+                    ?.restock_request_number
+            ).filter(Boolean)
+        )];
+
+        let totalRequisition = 0;
+        let totalRestock = 0;
+        let totalIndependent = 0;
+        let unverified = false;
+
+        matching.forEach((entry, index) => {
+
+            const requisitionAllocations =
+                requisitionRows.filter(row =>
+                    String(row.po_item_id) ===
+                    String(entry.po_item_id)
+                );
+
+            const independentAllocations =
+                restockRows.filter(row =>
+                    String(row.po_item_id) ===
+                    String(entry.po_item_id)
+                );
+
+            const allocated = requisitionAllocations.reduce(
+                (sum, row) =>
+                    sum + Number(row.quantity_allocated),
+                0
+            );
+
+            const independent = independentAllocations.reduce(
+                (sum, row) =>
+                    sum + Number(row.quantity_allocated),
+                0
+            );
+
+            const ordered = Number(entry.quantity_ordered);
+            const unitCost = Number(entry.unit_cost);
+
+            const breakdown = cards[index]?.querySelector(
+                ".po-item-allocation"
+            );
+
+            if (!breakdown) {
+                unverified = true;
+                return;
+            }
+
+            const valid =
+                Number.isSafeInteger(ordered) &&
+                Number.isSafeInteger(allocated) &&
+                Number.isSafeInteger(independent) &&
+                ordered > 0 &&
+                allocated >= 0 &&
+                independent >= 0 &&
+                allocated <= ordered &&
+                entry.unit_cost != null &&
+                Number.isFinite(unitCost) &&
+                unitCost >= 0 &&
+                (
+                    independent === 0 ||
+                    (
+                        allocated === 0 &&
+                        independent === ordered
+                    )
+                );
+
+            if (!valid) {
+                unverified = true;
+
+                breakdown.textContent =
+                    "Allocation requires verification.";
+
+                return;
+            }
+
+            let restock;
+
+            if (independent > 0) {
+
+                restock = independent;
+
+            } else if (allocated > 0) {
+
+                restock = ordered - allocated;
+
+            } else {
+
+                unverified = true;
+
+                breakdown.textContent = canViewRestock
+                    ? "No linked allocation found."
+                    : "Restock allocation details restricted.";
+
+                return;
+            }
+
+            totalRequisition += allocated;
+            totalRestock += restock;
+            totalIndependent += independent;
+
+            breakdown.innerHTML = `
+                <div>
+                    <span>Requisition Allocation</span>
+                    <strong>${allocated}</strong>
+                    <small>
+                        ${formatPeso(allocated * unitCost)}
+                    </small>
+                </div>
+
+                <div>
+                    <span>Inventory Restocking</span>
+                    <strong>${restock}</strong>
+                    <small>
+                        ${formatPeso(restock * unitCost)}
+                    </small>
+                </div>
+            `;
+        });
+
+        let purchaseType = "Requires Verification";
+
+        if (!unverified) {
+
+            if (totalRequisition > 0 && totalRestock > 0) {
+
+                purchaseType = "Combined Purchase";
+
+            } else if (totalIndependent > 0) {
+
+                purchaseType = "Inventory Restocking";
+
+            } else if (totalRequisition > 0) {
+
+                purchaseType = "Requisition Shortage";
+            }
+        }
+
+        setText("viewPurchaseType", purchaseType);
+
+        setText(
+            "viewSourceRestock",
+            !canViewRestock
+                ? "Restricted"
+                : requestNumbers.length
+                    ? requestNumbers.join(", ")
+                    : "N/A"
+        );
+
+    } catch (error) {
+
+        if (version !== purchaseOrderRestockVersion) {
+            return;
+        }
+
+        console.error(
+            "Purchase allocation details error:",
+            error
+        );
+
+        setText("viewPurchaseType", "Unavailable");
+        setText("viewSourceRestock", "Unavailable");
+
+        cards.forEach(card => {
+
+            const breakdown = card.querySelector(
+                ".po-item-allocation"
+            );
+
+            if (breakdown) {
+
+                breakdown.textContent =
+                    "Unable to verify purchase allocations.";
+            }
+        });
+    }
+}
